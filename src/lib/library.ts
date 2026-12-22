@@ -9,12 +9,30 @@ export interface RepoStatus {
   error: string | null;
 }
 
+export type ActionKind = "fetch" | "pull" | "push";
+export type ActionState = "queued" | "running" | "ok" | "error";
+
+export interface ActionJob {
+  id: string;
+  repo_id: string;
+  kind: ActionKind;
+  state: ActionState;
+  error_code: string | null;
+  message: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
 export interface RepoCard {
   id: string;
   name: string;
   path: string;
   status?: RepoStatus | null;
-  action?: unknown;
+  action?: ActionJob | null;
+}
+
+export interface RunActionResponse {
+  job: ActionJob;
 }
 
 export interface ScanLibraryResponse {
@@ -43,4 +61,11 @@ export async function openInFileManager(
   path: string,
 ): Promise<{ ok: boolean }> {
   return invoke<{ ok: boolean }>("open_in_file_manager", { path });
+}
+
+export async function runAction(
+  path: string,
+  kind: ActionKind,
+): Promise<RunActionResponse> {
+  return invoke<RunActionResponse>("run_action", { path, kind });
 }
