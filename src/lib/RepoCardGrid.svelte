@@ -1,25 +1,35 @@
 <script lang="ts">
-  import type { RepoCard, RepoStatus } from "./library";
+  import type { ActionJob, ActionKind, RepoCard, RepoStatus } from "./library";
 
   interface Props {
     rootPath: string;
     repos: RepoCard[];
     statuses?: Record<string, RepoStatus>;
+    actions?: Record<string, ActionJob>;
     loadingStatusPaths?: Record<string, boolean>;
     scanning?: boolean;
     onRefresh?: () => void;
     onOpenFolder?: (repo: RepoCard) => void;
+    onAction?: (repo: RepoCard, kind: ActionKind) => void;
   }
 
   let {
     rootPath,
     repos,
     statuses = {},
+    actions = {},
     loadingStatusPaths = {},
     scanning = false,
     onRefresh,
     onOpenFolder,
+    onAction,
   }: Props = $props();
+
+  const ACTION_LABELS: Record<ActionKind, { idle: string; busy: string; done: string }> = {
+    fetch: { idle: "Fetch", busy: "Fetching…", done: "Fetched" },
+    pull: { idle: "Pull", busy: "Pulling…", done: "Pulled" },
+    push: { idle: "Push", busy: "Pushing…", done: "Pushed" },
+  };
 </script>
 
 <section class="library-section" aria-label="Repository library">
@@ -57,6 +67,8 @@
     <div class="card-grid">
       {#each repos as repo (repo.id)}
         {@const status = statuses[repo.path] ?? repo.status ?? null}
+        {@const action = actions[repo.path] ?? repo.action ?? null}
+        {@const isActionRunning = action?.state === "running"}
         {@const isStatusLoading = Boolean(loadingStatusPaths[repo.path])}
         <article class="repo-card">
           <div class="card-top">
@@ -101,7 +113,31 @@
             {/if}
           </div>
 
+          {#if action?.state === "error" && action.message}
+            <p class="card-feedback card-feedback-error" role="status">
+              {action.message}
+            </p>
+          {:else if action?.state === "ok"}
+            <p class="card-feedback card-feedback-ok" role="status">
+              {ACTION_LABELS[action.kind].done}
+            </p>
+          {/if}
+
           <div class="card-actions">
+            <div class="git-actions">
+              {#each ["fetch", "pull", "push"] as const as kind}
+                <button
+                  type="button"
+                  class="card-action-btn"
+                  disabled={isActionRunning}
+                  onclick={() => onAction?.(repo, kind)}
+                >
+                  {isActionRunning && action?.kind === kind
+                    ? ACTION_LABELS[kind].busy
+                    : ACTION_LABELS[kind].idle}
+                </button>
+              {/each}
+            </div>
             <button
               type="button"
               class="card-action-btn"
@@ -308,12 +344,38 @@
     color: var(--danger-text);
   }
 
+  .card-feedback {
+    margin: 0;
+    font-size: 0.78rem;
+    padding: 0.4rem 0.55rem;
+    border-radius: 6px;
+    word-break: break-word;
+  }
+
+  .card-feedback-error {
+    background: var(--danger-bg);
+    border: 1px solid var(--danger-border);
+    color: var(--danger-text);
+  }
+
+  .card-feedback-ok {
+    background: color-mix(in srgb, #1a7f37 10%, transparent);
+    color: #1a7f37;
+  }
+
   .card-actions {
     display: flex;
-    justify-content: flex-end;
-    gap: 0.5rem;
-    padding-top: 0.25rem;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem;
+    padding-top: 0.35rem;
     border-top: 1px solid var(--border);
+  }
+
+  .git-actions {
+    display: flex;
+    gap: 0.35rem;
   }
 
   .card-action-btn {
@@ -327,8 +389,13 @@
     cursor: pointer;
   }
 
-  .card-action-btn:hover {
+  .card-action-btn:hover:not(:disabled) {
     border-color: var(--accent);
     color: var(--accent);
+  }
+
+  .card-action-btn:disabled {
+    opacity: 0.55;
+    cursor: default;
   }
 </style>

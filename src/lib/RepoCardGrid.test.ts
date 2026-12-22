@@ -122,6 +122,58 @@ describe("RepoCardGrid", () => {
     await fireEvent.click(screen.getByRole("button", { name: /open folder/i }));
     expect(onOpenFolder).toHaveBeenCalledWith(repo);
   });
+
+  it("renders running, ok, and per-card error action states", () => {
+    render(RepoCardGrid, {
+      props: {
+        rootPath: "/Users/dev/Github",
+        repos: [
+          { id: "/r/running", name: "running", path: "/r/running" },
+          { id: "/r/ok", name: "ok", path: "/r/ok" },
+          { id: "/r/err", name: "err", path: "/r/err" },
+        ],
+        actions: {
+          "/r/running": {
+            id: "j1",
+            repo_id: "/r/running",
+            kind: "fetch",
+            state: "running",
+            error_code: null,
+            message: null,
+            started_at: null,
+            finished_at: null,
+          },
+          "/r/ok": {
+            id: "j2",
+            repo_id: "/r/ok",
+            kind: "pull",
+            state: "ok",
+            error_code: null,
+            message: null,
+            started_at: null,
+            finished_at: null,
+          },
+          "/r/err": {
+            id: "j3",
+            repo_id: "/r/err",
+            kind: "push",
+            state: "error",
+            error_code: "no_upstream",
+            message: "No upstream branch configured.",
+            started_at: null,
+            finished_at: null,
+          },
+        },
+      },
+    });
+
+    const fetchingBtn = screen.getByRole("button", {
+      name: /fetching…/i,
+    }) as HTMLButtonElement;
+    expect(fetchingBtn.disabled).toBe(true);
+    expect(screen.getByText("Pulled")).toBeTruthy();
+    expect(screen.getByText("No upstream branch configured.")).toBeTruthy();
+  });
 });
 
 describe("App library scan and status loading", () => {
@@ -225,5 +277,73 @@ describe("App library scan and status loading", () => {
     expect(invokeMock).toHaveBeenCalledWith("open_in_file_manager", {
       path: "/Users/dev/Github/deleted-repo",
     });
+  });
+
+  it("runs fetch on a card and refreshes its status on success", async () => {
+    let statusCalls = 0;
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "get_prefs") {
+        return Promise.resolve({
+          version: 1,
+          root_path: "/Users/dev/Github",
+          updated_at: "2026-12-22T15:30:00Z",
+        });
+      }
+      if (cmd === "scan_library") {
+        return Promise.resolve({
+          root_path: "/Users/dev/Github",
+          repos: [
+            {
+              id: "/Users/dev/Github/alpha",
+              name: "alpha",
+              path: "/Users/dev/Github/alpha",
+            },
+          ],
+        });
+      }
+      if (cmd === "get_status") {
+        statusCalls += 1;
+        return Promise.resolve({
+          statuses: {
+            "/Users/dev/Github/alpha": {
+              branch: "main",
+              dirty: false,
+              ahead: 0,
+              behind: statusCalls === 1 ? 1 : 0,
+              upstream: "origin/main",
+              error: null,
+            },
+          },
+        });
+      }
+      if (cmd === "run_action") {
+        return Promise.resolve({
+          job: {
+            id: "job-1",
+            repo_id: "/Users/dev/Github/alpha",
+            kind: "fetch",
+            state: "ok",
+            error_code: null,
+            message: null,
+            started_at: "2026-12-22T15:30:00Z",
+            finished_at: "2026-12-22T15:30:01Z",
+          },
+        });
+      }
+      return Promise.reject(new Error(`Unexpected command: ${cmd}`));
+    });
+
+    render(App);
+
+    expect(await screen.findByText("↓1")).toBeTruthy();
+
+    await fireEvent.click(screen.getByRole("button", { name: /^fetch$/i }));
+
+    expect(invokeMock).toHaveBeenCalledWith("run_action", {
+      path: "/Users/dev/Github/alpha",
+      kind: "fetch",
+    });
+    expect(await screen.findByText("In sync")).toBeTruthy();
+    expect(screen.getByText("Fetched")).toBeTruthy();
   });
 });

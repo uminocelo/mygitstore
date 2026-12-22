@@ -5,7 +5,10 @@
   import {
     getStatus,
     openInFileManager,
+    runAction,
     scanLibrary,
+    type ActionJob,
+    type ActionKind,
     type RepoCard,
     type RepoStatus,
   } from "./lib/library";
@@ -19,6 +22,7 @@
   let prefs = $state<Prefs | null>(null);
   let repos = $state<RepoCard[]>([]);
   let statuses = $state<Record<string, RepoStatus>>({});
+  let actions = $state<Record<string, ActionJob>>({});
   let loadingStatusPaths = $state<Record<string, boolean>>({});
   let loading = $state(true);
   let scanning = $state(false);
@@ -123,6 +127,45 @@
     }
   }
 
+  async function handleAction(repo: RepoCard, kind: ActionKind) {
+    actions = {
+      ...actions,
+      [repo.path]: {
+        id: `pending-${repo.path}`,
+        repo_id: repo.path,
+        kind,
+        state: "running",
+        error_code: null,
+        message: null,
+        started_at: new Date().toISOString(),
+        finished_at: null,
+      },
+    };
+
+    try {
+      const res = await runAction(repo.path, kind);
+      actions = { ...actions, [repo.path]: res.job };
+      if (res.job.state === "ok") {
+        await loadStatuses([repo]);
+      }
+    } catch (err) {
+      const parsed = parseCommandError(err);
+      actions = {
+        ...actions,
+        [repo.path]: {
+          id: `err-${repo.path}`,
+          repo_id: repo.path,
+          kind,
+          state: "error",
+          error_code: parsed.code,
+          message: parsed.message,
+          started_at: null,
+          finished_at: new Date().toISOString(),
+        },
+      };
+    }
+  }
+
   onMount(() => {
     void loadInitialPrefs();
   });
@@ -169,10 +212,12 @@
         rootPath={prefs.root_path}
         {repos}
         {statuses}
+        {actions}
         {loadingStatusPaths}
         {scanning}
         onRefresh={refreshLibrary}
         onOpenFolder={handleOpenFolder}
+        onAction={handleAction}
       />
     {/if}
   </main>
