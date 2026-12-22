@@ -140,4 +140,71 @@ describe("App initial prefs and root selection", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("Selected path must be a folder.");
   });
+
+  it("reopens remembered root automatically on launch", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "get_prefs") {
+        return Promise.resolve({
+          version: 1,
+          root_path: "/Users/dev/Github",
+          updated_at: "2026-12-22T15:30:00Z",
+        });
+      }
+      if (cmd === "scan_library") {
+        return Promise.resolve({
+          root_path: "/Users/dev/Github",
+          repos: [
+            {
+              id: "/Users/dev/Github/auto-repo",
+              name: "auto-repo",
+              path: "/Users/dev/Github/auto-repo",
+            },
+          ],
+        });
+      }
+      if (cmd === "get_status") {
+        return Promise.resolve({ statuses: {} });
+      }
+      return Promise.reject(new Error(`Unexpected command: ${cmd}`));
+    });
+
+    render(App);
+
+    expect(
+      await screen.findByRole("heading", { name: "auto-repo" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("heading", { name: /choose your library folder/i }),
+    ).toBeNull();
+  });
+
+  it("shows missing-root recovery prompt when scan_library returns root_missing", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "get_prefs") {
+        return Promise.resolve({
+          version: 1,
+          root_path: "/Users/dev/DeletedGithub",
+          updated_at: "2026-12-22T15:30:00Z",
+        });
+      }
+      if (cmd === "scan_library") {
+        return Promise.reject({
+          error: {
+            code: "root_missing",
+            message: "Library root folder does not exist.",
+          },
+        });
+      }
+      return Promise.reject(new Error(`Unexpected command: ${cmd}`));
+    });
+
+    render(App);
+
+    expect(
+      await screen.findByRole("heading", { name: /library folder not found/i }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /choose new folder/i }),
+    ).toBeTruthy();
+  });
 });
