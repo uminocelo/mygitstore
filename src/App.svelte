@@ -36,6 +36,7 @@
   let scanning = $state(false);
   let pickingFolder = $state(false);
   let rootMissing = $state(false);
+  let pendingBulkPush = $state<RepoCard[] | null>(null);
   let errorMessage = $state<string | null>(null);
   let activeFilter = $state<ShelfFilter>("all");
   let searchQuery = $state("");
@@ -229,14 +230,18 @@
     selectedPaths = {};
   }
 
-  async function handleBulkAction(kind: "fetch" | "pull") {
+  async function executeBulk(
+    kind: ActionKind,
+    targetPaths?: string[],
+    confirmed?: boolean,
+  ) {
     errorMessage = null;
-    const chosen = repos
-      .filter((r) => Boolean(selectedPaths[r.path]))
-      .map((r) => r.path);
-
     try {
-      const res = await runBulk(kind, chosen.length > 0 ? chosen : undefined);
+      const res = await runBulk(
+        kind,
+        targetPaths && targetPaths.length > 0 ? targetPaths : undefined,
+        confirmed,
+      );
       bulkRun = res.bulk;
       const nextActions = { ...actions };
       for (const job of res.bulk.jobs) {
@@ -246,6 +251,26 @@
     } catch (err) {
       errorMessage = parseCommandError(err).message;
     }
+  }
+
+  async function handleBulkAction(kind: ActionKind) {
+    const selectedRepos = repos.filter((r) => Boolean(selectedPaths[r.path]));
+    const targets = selectedRepos.length > 0 ? selectedRepos : repos;
+
+    if (kind === "push") {
+      pendingBulkPush = targets;
+      return;
+    }
+
+    const chosen = selectedRepos.map((r) => r.path);
+    await executeBulk(kind, chosen);
+  }
+
+  async function confirmBulkPush() {
+    if (!pendingBulkPush) return;
+    const targets = pendingBulkPush.map((r) => r.path);
+    pendingBulkPush = null;
+    await executeBulk("push", targets, true);
   }
 
   function applyProgressEvent(payload: ActionProgressPayload) {
@@ -433,6 +458,45 @@
       />
     {/if}
   </main>
+
+  {#if pendingBulkPush}
+    <div class="modal-backdrop" role="presentation">
+      <div
+        class="confirm-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="confirm-bulk-push-title"
+      >
+        <h3 id="confirm-bulk-push-title">Confirm Bulk Push</h3>
+        <p>
+          Push local commits to upstream for
+          <strong>{pendingBulkPush.length}</strong>
+          {pendingBulkPush.length === 1 ? "repository" : "repositories"}?
+        </p>
+        <ul class="confirm-repo-list">
+          {#each pendingBulkPush as target (target.id)}
+            <li>{target.name}</li>
+          {/each}
+        </ul>
+        <div class="modal-actions">
+          <button
+            type="button"
+            class="modal-btn"
+            onclick={() => (pendingBulkPush = null)}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            class="modal-btn modal-btn-primary"
+            onclick={confirmBulkPush}
+          >
+            Confirm push
+          </button>
+        </div>
+      </div>
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -637,6 +701,68 @@
     background: var(--accent);
     color: var(--accent-text);
     cursor: pointer;
+  }
+
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.45);
+    display: grid;
+    place-items: center;
+    padding: 1rem;
+    z-index: 50;
+  }
+
+  .confirm-modal {
+    width: 100%;
+    max-width: 420px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 1.5rem;
+    box-shadow: var(--shadow-card-hover);
+  }
+
+  .confirm-modal h3 {
+    margin: 0 0 0.5rem;
+    font-size: 1.15rem;
+  }
+
+  .confirm-modal p {
+    margin: 0 0 0.75rem;
+    color: var(--muted);
+    font-size: 0.92rem;
+  }
+
+  .confirm-repo-list {
+    margin: 0 0 1.25rem;
+    padding-left: 1.2rem;
+    max-height: 150px;
+    overflow-y: auto;
+    font-size: 0.86rem;
+  }
+
+  .modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.55rem;
+  }
+
+  .modal-btn {
+    border: 1px solid var(--border);
+    background: var(--pill-bg);
+    color: var(--text);
+    border-radius: 999px;
+    padding: 0.48rem 1rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .modal-btn-primary {
+    border: none;
+    background: var(--accent);
+    color: var(--accent-text);
   }
 
   @media (max-width: 760px) {

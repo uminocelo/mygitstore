@@ -39,7 +39,7 @@ export type BulkState = "running" | "done";
 
 export interface BulkRun {
   id: string;
-  kind: "fetch" | "pull";
+  kind: ActionKind;
   repo_ids: string[];
   jobs: ActionJob[];
   state: BulkState;
@@ -98,8 +98,12 @@ export async function runAction(
 }
 
 export async function runBulk(
-  kind: "fetch" | "pull",
+  kind: ActionKind,
   paths?: string[],
+  confirmed?: boolean,
 ): Promise<RunBulkResponse> {
-  return invoke<RunBulkResponse>("run_bulk", paths ? { kind, paths } : { kind });
+  const payload: Record<string, unknown> = { kind };
+  if (paths) payload.paths = paths;
+  if (confirmed !== undefined) payload.confirmed = confirmed;
+  return invoke<RunBulkResponse>("run_bulk", payload);
 }

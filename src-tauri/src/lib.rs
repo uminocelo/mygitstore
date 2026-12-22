@@ -161,7 +161,7 @@ async fn run_action(
     .map_err(|err| CommandError::new("git_failed", format!("Action task failed: {err}")))?
 }
 
-/// Starts a bulk fetch or pull across all or selected repositories and streams progress events.
+/// Starts a bulk fetch, pull, or confirmed push across all or selected repositories.
 #[tauri::command]
 async fn run_bulk(
     app: tauri::AppHandle,
@@ -169,10 +169,16 @@ async fn run_bulk(
     bulk_tracker: tauri::State<'_, Arc<BulkTracker>>,
     kind: ActionKind,
     paths: Option<Vec<String>>,
+    confirmed: Option<bool>,
 ) -> Result<RunBulkResponse, CommandError> {
     let prefs_path = prefs_file_path(&app)?;
-    let (root, initial, guard) =
-        bulk::prepare_bulk_from_prefs(bulk_tracker.inner(), &prefs_path, kind, paths)?;
+    let (root, initial, guard) = bulk::prepare_bulk_from_prefs(
+        bulk_tracker.inner(),
+        &prefs_path,
+        kind,
+        paths,
+        confirmed.unwrap_or(false),
+    )?;
 
     let snapshot = initial.clone();
     let action_tracker = Arc::clone(action_tracker.inner());
