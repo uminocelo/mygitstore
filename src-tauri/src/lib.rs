@@ -1,24 +1,80 @@
 pub mod prefs;
 
-use prefs::Prefs;
+use prefs::{CommandError, Prefs, SetRootPathResponse};
 use tauri::Manager;
+use tauri_plugin_dialog::DialogExt;
+
+fn prefs_file_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, CommandError> {
+    let app_dir = app.path().app_data_dir().map_err(|err| {
+        CommandError::new(
+            "prefs_read_failed",
+            format!("Failed to resolve app data directory: {err}"),
+        )
+    })?;
+    Ok(app_dir.join("prefs.json"))
+}
 
 /// Returns the persisted app preferences, or defaults with `root_path: null` if unset.
 #[tauri::command]
-fn get_prefs(app: tauri::AppHandle) -> Result<Prefs, String> {
-    let app_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|err| format!("Failed to resolve app data directory: {err}"))?;
-    let prefs_path = app_dir.join("prefs.json");
+fn get_prefs(app: tauri::AppHandle) -> Result<Prefs, CommandError> {
+    let prefs_path = prefs_file_path(&app)?;
     let (prefs, _warning) = prefs::load_prefs_from_path(&prefs_path);
     Ok(prefs)
+}
+
+/// Sets the active library root via an explicit absolute path or the OS folder picker (`pick: true`).
+#[tauri::command]
+async fn set_root_path(
+    app: tauri::AppHandle,
+    path: Option<String>,
+    pick: Option<bool>,
+) -> Result<SetRootPathResponse, CommandError> {
+    let prefs_path = prefs_file_path(&app)?;
+
+    let chosen_path = if pick == Some(true) {
+        let picked = tauri::async_runtime::spawn_blocking(move || {
+            app.dialog()
+                .file()
+                .set_title("Choose your library folder")
+                .blocking_pick_folder()
+        })
+        .await
+        .map_err(|err| {
+            CommandError::new("dialog_failed", format!("Folder picker failed: {err}"))
+        })?;
+
+        match picked {
+            Some(file_path) => file_path
+                .into_path()
+                .map_err(|err| {
+                    CommandError::validation_failed(
+                        format!("Invalid folder path selected: {err}"),
+                        "path",
+                        "Selected path is not a valid filesystem path.",
+                    )
+                })?
+                .to_string_lossy()
+                .into_owned(),
+            None => return Err(CommandError::cancelled("Folder selection was cancelled.")),
+        }
+    } else if let Some(raw) = path {
+        raw
+    } else {
+        return Err(CommandError::validation_failed(
+            "Provide either a folder path or pick: true.",
+            "path",
+            "Missing folder path.",
+        ));
+    };
+
+    prefs::save_root_path_to_file(&prefs_path, &chosen_path)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![get_prefs])
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![get_prefs, set_root_path])
         .run(tauri::generate_context!())
         .expect("error while running MyPlaystore");
 }
