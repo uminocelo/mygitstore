@@ -308,6 +308,78 @@ describe("RepoCardGrid", () => {
     await fireEvent.input(searchInput, { target: { value: "beta" } });
     expect(onSearchChange).toHaveBeenCalledWith("beta");
   });
+
+  it("filters cards by Updates, Modified, and Local Only tabs", async () => {
+    const onFilterChange = vi.fn();
+    const repos = [
+      { id: "/r/u", name: "needs-update", path: "/r/u" },
+      { id: "/r/d", name: "dirty-repo", path: "/r/d" },
+      { id: "/r/l", name: "local-only", path: "/r/l" },
+    ];
+    const statuses = {
+      "/r/u": {
+        branch: "main",
+        dirty: false,
+        ahead: 0,
+        behind: 2,
+        upstream: "origin/main",
+        error: null,
+      },
+      "/r/d": {
+        branch: "main",
+        dirty: true,
+        ahead: 0,
+        behind: 0,
+        upstream: "origin/main",
+        error: null,
+      },
+      "/r/l": {
+        branch: "main",
+        dirty: false,
+        ahead: null,
+        behind: null,
+        upstream: null,
+        error: null,
+      },
+    };
+
+    const { rerender } = render(RepoCardGrid, {
+      props: {
+        rootPath: "/Users/dev/Github",
+        repos,
+        statuses,
+        activeFilter: "updates",
+        onFilterChange,
+      },
+    });
+
+    expect(screen.getByRole("heading", { name: "needs-update" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "dirty-repo" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "local-only" })).toBeNull();
+
+    await rerender({
+      rootPath: "/Users/dev/Github",
+      repos,
+      statuses,
+      activeFilter: "dirty",
+      onFilterChange,
+    });
+    expect(screen.getByRole("heading", { name: "dirty-repo" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "needs-update" })).toBeNull();
+
+    await rerender({
+      rootPath: "/Users/dev/Github",
+      repos,
+      statuses,
+      activeFilter: "local",
+      onFilterChange,
+    });
+    expect(screen.getByRole("heading", { name: "local-only" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "dirty-repo" })).toBeNull();
+
+    await fireEvent.click(screen.getByRole("tab", { name: "Updates" }));
+    expect(onFilterChange).toHaveBeenCalledWith("updates");
+  });
 });
 
 describe("App library scan and status loading", () => {
