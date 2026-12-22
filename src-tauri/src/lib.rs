@@ -1,4 +1,5 @@
 pub mod actions;
+pub mod bulk;
 pub mod git;
 pub mod open;
 pub mod prefs;
@@ -6,12 +7,13 @@ pub mod scanner;
 pub mod status;
 
 use actions::{ActionKind, ActionTracker, RunActionResponse};
+use bulk::{BulkTracker, RunBulkResponse, DEFAULT_BULK_CONCURRENCY};
 use open::OpenFolderResponse;
 use prefs::{CommandError, Prefs, SetRootPathResponse};
 use scanner::ScanLibraryResponse;
 use status::GetStatusResponse;
 use std::sync::Arc;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
 
 fn prefs_file_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, CommandError> {
@@ -133,10 +135,45 @@ async fn run_action(
     .map_err(|err| CommandError::new("git_failed", format!("Action task failed: {err}")))?
 }
 
+/// Starts a bulk fetch or pull across all or selected repositories and streams progress events.
+#[tauri::command]
+async fn run_bulk(
+    app: tauri::AppHandle,
+    action_tracker: tauri::State<'_, Arc<ActionTracker>>,
+    bulk_tracker: tauri::State<'_, Arc<BulkTracker>>,
+    kind: ActionKind,
+    paths: Option<Vec<String>>,
+) -> Result<RunBulkResponse, CommandError> {
+    let prefs_path = prefs_file_path(&app)?;
+    let (root, initial, guard) =
+        bulk::prepare_bulk_from_prefs(bulk_tracker.inner(), &prefs_path, kind, paths)?;
+
+    let snapshot = initial.clone();
+    let action_tracker = Arc::clone(action_tracker.inner());
+    let app_handle = app.clone();
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = guard;
+        bulk::execute_bulk_run(
+            &action_tracker,
+            &root,
+            initial,
+            DEFAULT_BULK_CONCURRENCY,
+            bulk::run_git_command,
+            |payload| {
+                let _ = app_handle.emit("action://progress", payload);
+            },
+        );
+    });
+
+    Ok(RunBulkResponse { bulk: snapshot })
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .manage(Arc::new(ActionTracker::default()))
+        .manage(Arc::new(BulkTracker::default()))
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             get_prefs,
@@ -144,7 +181,8 @@ pub fn run() {
             scan_library,
             get_status,
             open_in_file_manager,
-            run_action
+            run_action,
+            run_bulk
         ])
         .run(tauri::generate_context!())
         .expect("error while running MyPlaystore");

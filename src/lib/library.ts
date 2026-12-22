@@ -35,6 +35,25 @@ export interface RunActionResponse {
   job: ActionJob;
 }
 
+export type BulkState = "running" | "done";
+
+export interface BulkRun {
+  id: string;
+  kind: "fetch" | "pull";
+  repo_ids: string[];
+  jobs: ActionJob[];
+  state: BulkState;
+}
+
+export interface RunBulkResponse {
+  bulk: BulkRun;
+}
+
+export interface ActionProgressPayload {
+  bulk_id?: string | null;
+  job: ActionJob;
+}
+
 export interface ScanLibraryResponse {
   root_path: string;
   repos: RepoCard[];
@@ -68,4 +87,11 @@ export async function runAction(
   kind: ActionKind,
 ): Promise<RunActionResponse> {
   return invoke<RunActionResponse>("run_action", { path, kind });
+}
+
+export async function runBulk(
+  kind: "fetch" | "pull",
+  paths?: string[],
+): Promise<RunBulkResponse> {
+  return invoke<RunBulkResponse>("run_bulk", paths ? { kind, paths } : { kind });
 }
