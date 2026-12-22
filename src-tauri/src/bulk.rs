@@ -89,12 +89,13 @@ pub fn prepare_bulk_run(
     root: &Path,
     kind: ActionKind,
     paths: Option<Vec<String>>,
+    confirmed: bool,
 ) -> Result<(BulkRun, BulkLockGuard), CommandError> {
-    if kind == ActionKind::Push {
+    if kind == ActionKind::Push && !confirmed {
         return Err(CommandError::validation_failed(
-            "Bulk push is not supported in MVP.",
-            "kind",
-            "Bulk kind must be fetch or pull.",
+            "Bulk push requires explicit confirmation.",
+            "confirmed",
+            "Confirm bulk push before running.",
         ));
     }
 
@@ -253,13 +254,14 @@ pub fn prepare_bulk_from_prefs(
     prefs_path: &Path,
     kind: ActionKind,
     paths: Option<Vec<String>>,
+    confirmed: bool,
 ) -> Result<(PathBuf, BulkRun, BulkLockGuard), CommandError> {
     let (prefs, _) = load_prefs_from_path(prefs_path);
     let root_str = prefs
         .root_path
         .ok_or_else(|| CommandError::new("root_unset", "No library root folder is configured."))?;
     let root = PathBuf::from(root_str);
-    let (bulk, guard) = prepare_bulk_run(bulk_tracker, &root, kind, paths)?;
+    let (bulk, guard) = prepare_bulk_run(bulk_tracker, &root, kind, paths, confirmed)?;
     Ok((root, bulk, guard))
 }
 
@@ -284,13 +286,18 @@ mod tests {
     }
 
     #[test]
-    fn rejects_push_kind_with_validation_failed() {
-        let root = temp_dir("push_reject");
+    fn rejects_unconfirmed_push_and_allows_confirmed_push() {
+        let root = temp_dir("push_confirm");
         fs::create_dir_all(root.join("repo/.git")).unwrap();
         let bulk_tracker = Arc::new(BulkTracker::default());
 
-        let err = prepare_bulk_run(&bulk_tracker, &root, ActionKind::Push, None).unwrap_err();
+        let err =
+            prepare_bulk_run(&bulk_tracker, &root, ActionKind::Push, None, false).unwrap_err();
         assert_eq!(err.error.code, "validation_failed");
+
+        let (bulk, _guard) =
+            prepare_bulk_run(&bulk_tracker, &root, ActionKind::Push, None, true).unwrap();
+        assert_eq!(bulk.kind, ActionKind::Push);
 
         let _ = fs::remove_dir_all(&root);
     }
@@ -301,7 +308,8 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
         let bulk_tracker = Arc::new(BulkTracker::default());
 
-        let err = prepare_bulk_run(&bulk_tracker, &root, ActionKind::Fetch, None).unwrap_err();
+        let err =
+            prepare_bulk_run(&bulk_tracker, &root, ActionKind::Fetch, None, false).unwrap_err();
         assert_eq!(err.error.code, "library_empty");
 
         let _ = fs::remove_dir_all(&root);
@@ -314,8 +322,9 @@ mod tests {
         let bulk_tracker = Arc::new(BulkTracker::default());
 
         let (_bulk, _guard) =
-            prepare_bulk_run(&bulk_tracker, &root, ActionKind::Fetch, None).unwrap();
-        let err = prepare_bulk_run(&bulk_tracker, &root, ActionKind::Pull, None).unwrap_err();
+            prepare_bulk_run(&bulk_tracker, &root, ActionKind::Fetch, None, false).unwrap();
+        let err =
+            prepare_bulk_run(&bulk_tracker, &root, ActionKind::Pull, None, false).unwrap_err();
         assert_eq!(err.error.code, "bulk_busy");
 
         let _ = fs::remove_dir_all(&root);
@@ -330,7 +339,7 @@ mod tests {
         let bulk_tracker = Arc::new(BulkTracker::default());
         let action_tracker = ActionTracker::default();
         let (initial, _guard) =
-            prepare_bulk_run(&bulk_tracker, &root, ActionKind::Fetch, None).unwrap();
+            prepare_bulk_run(&bulk_tracker, &root, ActionKind::Fetch, None, false).unwrap();
 
         let in_flight = AtomicUsize::new(0);
         let max_in_flight = AtomicUsize::new(0);

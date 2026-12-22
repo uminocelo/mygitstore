@@ -28,7 +28,7 @@
     onToggleSelect?: (repo: RepoCard) => void;
     onSelectAll?: () => void;
     onClearSelection?: () => void;
-    onBulkAction?: (kind: "fetch" | "pull") => void;
+    onBulkAction?: (kind: ActionKind) => void;
     onFilterChange?: (filter: ShelfFilter) => void;
     onSearchChange?: (query: string) => void;
   }
@@ -239,6 +239,14 @@
           onclick={() => onBulkAction?.("pull")}
         >
           {selectedCount > 0 ? `Bulk pull (${selectedCount})` : "Bulk pull"}
+        </button>
+        <button
+          type="button"
+          class="hero-pill hero-pill-secondary"
+          disabled={isBulkRunning}
+          onclick={() => onBulkAction?.("push")}
+        >
+          {selectedCount > 0 ? `Bulk push (${selectedCount})` : "Bulk push"}
         </button>
       </div>
     </div>
