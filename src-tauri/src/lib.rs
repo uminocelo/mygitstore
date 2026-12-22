@@ -1,6 +1,8 @@
 pub mod prefs;
+pub mod scanner;
 
 use prefs::{CommandError, Prefs, SetRootPathResponse};
+use scanner::ScanLibraryResponse;
 use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 
@@ -70,11 +72,25 @@ async fn set_root_path(
     prefs::save_root_path_to_file(&prefs_path, &chosen_path)
 }
 
+/// Scans immediate child directories of the configured (or provided) root for git repositories.
+#[tauri::command]
+fn scan_library(
+    app: tauri::AppHandle,
+    root_path: Option<String>,
+) -> Result<ScanLibraryResponse, CommandError> {
+    let prefs_path = prefs_file_path(&app)?;
+    scanner::scan_from_prefs(&prefs_path, root_path.as_deref())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![get_prefs, set_root_path])
+        .invoke_handler(tauri::generate_handler![
+            get_prefs,
+            set_root_path,
+            scan_library
+        ])
         .run(tauri::generate_context!())
         .expect("error while running MyPlaystore");
 }
