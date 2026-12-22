@@ -1,8 +1,11 @@
+pub mod git;
 pub mod prefs;
 pub mod scanner;
+pub mod status;
 
 use prefs::{CommandError, Prefs, SetRootPathResponse};
 use scanner::ScanLibraryResponse;
+use status::GetStatusResponse;
 use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 
@@ -82,6 +85,20 @@ fn scan_library(
     scanner::scan_from_prefs(&prefs_path, root_path.as_deref())
 }
 
+/// Reads git branch, dirty, ahead/behind, and upstream status for the requested repo paths.
+#[tauri::command]
+async fn get_status(
+    app: tauri::AppHandle,
+    paths: Vec<String>,
+) -> Result<GetStatusResponse, CommandError> {
+    let prefs_path = prefs_file_path(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        status::get_statuses_from_prefs(&prefs_path, &paths)
+    })
+    .await
+    .map_err(|err| CommandError::new("status_failed", format!("Status task failed: {err}")))?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -89,7 +106,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_prefs,
             set_root_path,
-            scan_library
+            scan_library,
+            get_status
         ])
         .run(tauri::generate_context!())
         .expect("error while running MyPlaystore");
