@@ -2,7 +2,11 @@
   import { onMount } from "svelte";
   import EmptyState from "./lib/EmptyState.svelte";
   import RepoCardGrid from "./lib/RepoCardGrid.svelte";
-  import { scanLibrary, type RepoCard } from "./lib/library";
+  import {
+    openInFileManager,
+    scanLibrary,
+    type RepoCard,
+  } from "./lib/library";
   import {
     getPrefs,
     parseCommandError,
@@ -68,6 +72,15 @@
     }
   }
 
+  async function handleOpenFolder(repo: RepoCard) {
+    errorMessage = null;
+    try {
+      await openInFileManager(repo.path);
+    } catch (err) {
+      errorMessage = parseCommandError(err).message;
+    }
+  }
+
   onMount(() => {
     void loadInitialPrefs();
   });
@@ -115,6 +128,7 @@
         {repos}
         {scanning}
         onRefresh={refreshLibrary}
+        onOpenFolder={handleOpenFolder}
       />
     {/if}
   </main>

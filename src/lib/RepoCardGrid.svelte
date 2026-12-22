@@ -6,9 +6,16 @@
     repos: RepoCard[];
     scanning?: boolean;
     onRefresh?: () => void;
+    onOpenFolder?: (repo: RepoCard) => void;
   }
 
-  let { rootPath, repos, scanning = false, onRefresh }: Props = $props();
+  let {
+    rootPath,
+    repos,
+    scanning = false,
+    onRefresh,
+    onOpenFolder,
+  }: Props = $props();
 </script>
 
 <section class="library-section" aria-label="Repository library">
@@ -54,6 +61,16 @@
               <h3 class="repo-name">{repo.name}</h3>
               <p class="repo-path" title={repo.path}>{repo.path}</p>
             </div>
+          </div>
+
+          <div class="card-actions">
+            <button
+              type="button"
+              class="card-action-btn"
+              onclick={() => onOpenFolder?.(repo)}
+            >
+              Open folder
+            </button>
           </div>
         </article>
       {/each}
@@ -198,5 +215,29 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .card-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    padding-top: 0.25rem;
+    border-top: 1px solid var(--border);
+  }
+
+  .card-action-btn {
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text);
+    border-radius: 6px;
+    padding: 0.32rem 0.65rem;
+    font-size: 0.78rem;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .card-action-btn:hover {
+    border-color: var(--accent);
+    color: var(--accent);
   }
 </style>

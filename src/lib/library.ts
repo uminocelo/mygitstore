@@ -21,3 +21,9 @@ export async function scanLibrary(
     rootPath ? { root_path: rootPath } : {},
   );
 }
+
+export async function openInFileManager(
+  path: string,
+): Promise<{ ok: boolean }> {
+  return invoke<{ ok: boolean }>("open_in_file_manager", { path });
+}

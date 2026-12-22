@@ -1,6 +1,8 @@
+pub mod open;
 pub mod prefs;
 pub mod scanner;
 
+use open::OpenFolderResponse;
 use prefs::{CommandError, Prefs, SetRootPathResponse};
 use scanner::ScanLibraryResponse;
 use tauri::Manager;
@@ -82,6 +84,18 @@ fn scan_library(
     scanner::scan_from_prefs(&prefs_path, root_path.as_deref())
 }
 
+/// Reveals a repository folder in the OS file manager.
+#[tauri::command]
+async fn open_in_file_manager(
+    app: tauri::AppHandle,
+    path: String,
+) -> Result<OpenFolderResponse, CommandError> {
+    let prefs_path = prefs_file_path(&app)?;
+    tauri::async_runtime::spawn_blocking(move || open::open_from_prefs(&prefs_path, &path))
+        .await
+        .map_err(|err| CommandError::new("os_open_failed", format!("Open task failed: {err}")))?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -89,7 +103,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_prefs,
             set_root_path,
-            scan_library
+            scan_library,
+            open_in_file_manager
         ])
         .run(tauri::generate_context!())
         .expect("error while running MyPlaystore");
