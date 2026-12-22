@@ -5,7 +5,9 @@
   import RepoCardGrid, { type ShelfFilter } from "./lib/RepoCardGrid.svelte";
   import {
     getStatus,
+    openInEditor,
     openInFileManager,
+    openInTerminal,
     runAction,
     runBulk,
     scanLibrary,
@@ -138,6 +140,24 @@
     errorMessage = null;
     try {
       await openInFileManager(repo.path);
+    } catch (err) {
+      errorMessage = parseCommandError(err).message;
+    }
+  }
+
+  async function handleOpenEditor(repo: RepoCard) {
+    errorMessage = null;
+    try {
+      await openInEditor(repo.path);
+    } catch (err) {
+      errorMessage = parseCommandError(err).message;
+    }
+  }
+
+  async function handleOpenTerminal(repo: RepoCard) {
+    errorMessage = null;
+    try {
+      await openInTerminal(repo.path);
     } catch (err) {
       errorMessage = parseCommandError(err).message;
     }
@@ -377,6 +397,8 @@
         {searchQuery}
         onRefresh={refreshLibrary}
         onOpenFolder={handleOpenFolder}
+        onOpenEditor={handleOpenEditor}
+        onOpenTerminal={handleOpenTerminal}
         onAction={handleAction}
         onToggleSelect={handleToggleSelect}
         onSelectAll={handleSelectAll}
