@@ -22,6 +22,8 @@
     searchQuery?: string;
     onRefresh?: () => void;
     onOpenFolder?: (repo: RepoCard) => void;
+    onOpenEditor?: (repo: RepoCard) => void;
+    onOpenTerminal?: (repo: RepoCard) => void;
     onAction?: (repo: RepoCard, kind: ActionKind) => void;
     onToggleSelect?: (repo: RepoCard) => void;
     onSelectAll?: () => void;
@@ -44,6 +46,8 @@
     searchQuery = "",
     onRefresh,
     onOpenFolder,
+    onOpenEditor,
+    onOpenTerminal,
     onAction,
     onToggleSelect,
     onSelectAll,
@@ -413,13 +417,29 @@
                 </button>
               {/each}
             </div>
-            <button
-              type="button"
-              class="store-pill store-pill-ghost"
-              onclick={() => onOpenFolder?.(repo)}
-            >
-              Open folder
-            </button>
+            <div class="open-actions">
+              <button
+                type="button"
+                class="store-pill store-pill-ghost"
+                onclick={() => onOpenEditor?.(repo)}
+              >
+                Editor
+              </button>
+              <button
+                type="button"
+                class="store-pill store-pill-ghost"
+                onclick={() => onOpenTerminal?.(repo)}
+              >
+                Terminal
+              </button>
+              <button
+                type="button"
+                class="store-pill store-pill-ghost"
+                onclick={() => onOpenFolder?.(repo)}
+              >
+                Open folder
+              </button>
+            </div>
           </div>
         </article>
       {/each}
@@ -831,8 +851,10 @@
     border-top: 1px solid var(--border);
   }
 
-  .git-actions {
+  .git-actions,
+  .open-actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.35rem;
   }
 

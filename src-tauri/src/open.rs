@@ -101,6 +101,85 @@ pub fn reveal_in_os_file_manager(canonical_path: &Path) -> Result<(), String> {
     }
 }
 
+/// Launches the native terminal at `canonical_path`.
+pub fn open_terminal_in_os(canonical_path: &Path) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    let status = Command::new("open")
+        .args(["-a", "Terminal"])
+        .arg(canonical_path)
+        .status()
+        .map_err(|err| format!("Failed to launch Terminal: {err}"))?;
+
+    #[cfg(target_os = "linux")]
+    let status = Command::new("x-terminal-emulator")
+        .current_dir(canonical_path)
+        .status()
+        .map_err(|err| format!("Failed to launch terminal: {err}"))?;
+
+    #[cfg(target_os = "windows")]
+    let status = Command::new("cmd")
+        .args(["/C", "start", "cmd", "/K", "cd", "/d"])
+        .arg(canonical_path)
+        .status()
+        .map_err(|err| format!("Failed to launch Command Prompt: {err}"))?;
+
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "Terminal exited with status {}",
+            status
+                .code()
+                .map_or_else(|| "unknown".to_string(), |c| c.to_string())
+        ))
+    }
+}
+
+/// Launches the configured or detected code editor on `canonical_path`.
+pub fn open_editor_in_os(canonical_path: &Path) -> Result<(), String> {
+    if let Ok(editor_cmd) = std::env::var("MYPLAYSTORE_EDITOR") {
+        let trimmed = editor_cmd.trim();
+        if !trimmed.is_empty() {
+            let status = Command::new(trimmed)
+                .arg(canonical_path)
+                .status()
+                .map_err(|err| format!("Failed to launch editor '{trimmed}': {err}"))?;
+            if status.success() {
+                return Ok(());
+            }
+            return Err(format!("Editor '{trimmed}' exited with error"));
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        for app_name in ["Cursor", "Visual Studio Code"] {
+            if let Ok(status) = Command::new("open")
+                .args(["-a", app_name])
+                .arg(canonical_path)
+                .status()
+            {
+                if status.success() {
+                    return Ok(());
+                }
+            }
+        }
+    }
+
+    for cli in ["cursor", "code"] {
+        if let Ok(status) = Command::new(cli).arg(canonical_path).status() {
+            if status.success() {
+                return Ok(());
+            }
+        }
+    }
+
+    Err(
+        "No supported editor found (tried Cursor and VS Code; set MYPLAYSTORE_EDITOR to override)."
+            .to_string(),
+    )
+}
+
 /// Resolves the library root from prefs and opens `target_path` in the OS file manager.
 pub fn open_from_prefs(
     prefs_path: &Path,
@@ -115,6 +194,40 @@ pub fn open_from_prefs(
         Path::new(&root_str),
         Path::new(target_path),
         reveal_in_os_file_manager,
+    )
+}
+
+/// Resolves the library root from prefs and opens `target_path` in the editor.
+pub fn open_editor_from_prefs(
+    prefs_path: &Path,
+    target_path: &str,
+) -> Result<OpenFolderResponse, CommandError> {
+    let (prefs, _) = load_prefs_from_path(prefs_path);
+    let root_str = prefs
+        .root_path
+        .ok_or_else(|| CommandError::new("root_unset", "No library root folder is configured."))?;
+
+    open_with_runner(
+        Path::new(&root_str),
+        Path::new(target_path),
+        open_editor_in_os,
+    )
+}
+
+/// Resolves the library root from prefs and opens `target_path` in the terminal.
+pub fn open_terminal_from_prefs(
+    prefs_path: &Path,
+    target_path: &str,
+) -> Result<OpenFolderResponse, CommandError> {
+    let (prefs, _) = load_prefs_from_path(prefs_path);
+    let root_str = prefs
+        .root_path
+        .ok_or_else(|| CommandError::new("root_unset", "No library root folder is configured."))?;
+
+    open_with_runner(
+        Path::new(&root_str),
+        Path::new(target_path),
+        open_terminal_in_os,
     )
 }
 

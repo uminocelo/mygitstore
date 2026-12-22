@@ -380,6 +380,27 @@ describe("RepoCardGrid", () => {
     await fireEvent.click(screen.getByRole("tab", { name: "Updates" }));
     expect(onFilterChange).toHaveBeenCalledWith("updates");
   });
+
+  it("calls onOpenEditor and onOpenTerminal when clicked", async () => {
+    const onOpenEditor = vi.fn();
+    const onOpenTerminal = vi.fn();
+    const repo = { id: "/r/a", name: "alpha", path: "/r/a" };
+
+    render(RepoCardGrid, {
+      props: {
+        rootPath: "/Users/dev/Github",
+        repos: [repo],
+        onOpenEditor,
+        onOpenTerminal,
+      },
+    });
+
+    await fireEvent.click(screen.getByRole("button", { name: /^editor$/i }));
+    expect(onOpenEditor).toHaveBeenCalledWith(repo);
+
+    await fireEvent.click(screen.getByRole("button", { name: /^terminal$/i }));
+    expect(onOpenTerminal).toHaveBeenCalledWith(repo);
+  });
 });
 
 describe("App library scan and status loading", () => {
