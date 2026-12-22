@@ -33,6 +33,7 @@
   let loading = $state(true);
   let scanning = $state(false);
   let pickingFolder = $state(false);
+  let rootMissing = $state(false);
   let errorMessage = $state<string | null>(null);
   let activeFilter = $state<ShelfFilter>("all");
   let searchQuery = $state("");
@@ -85,13 +86,20 @@
   async function refreshLibrary() {
     if (!prefs?.root_path) return;
     scanning = true;
+    rootMissing = false;
     errorMessage = null;
     try {
       const result = await scanLibrary();
       repos = result.repos;
       void loadStatuses(result.repos);
     } catch (err) {
-      errorMessage = parseCommandError(err).message;
+      const parsed = parseCommandError(err);
+      if (parsed.code === "root_missing") {
+        rootMissing = true;
+        repos = [];
+      } else {
+        errorMessage = parsed.message;
+      }
     } finally {
       scanning = false;
     }
@@ -363,6 +371,22 @@
       <p class="loading-state">Loading MyPlaystore…</p>
     {:else if !prefs?.root_path}
       <EmptyState onChooseFolder={handleChooseFolder} busy={pickingFolder} />
+    {:else if rootMissing}
+      <section class="missing-root-card" role="alert">
+        <h2>Library folder not found</h2>
+        <p>
+          The remembered folder <code>{prefs.root_path}</code> no longer exists
+          on disk.
+        </p>
+        <button
+          type="button"
+          class="recover-btn"
+          disabled={pickingFolder}
+          onclick={handleChooseFolder}
+        >
+          {pickingFolder ? "Choosing folder…" : "Choose new folder"}
+        </button>
+      </section>
     {:else}
       <RepoCardGrid
         rootPath={prefs.root_path}
@@ -558,6 +582,39 @@
     padding: 0.35rem 0.85rem;
     cursor: pointer;
     font-weight: 600;
+  }
+
+  .missing-root-card {
+    max-width: 520px;
+    margin: 4rem auto;
+    padding: 2.25rem;
+    border-radius: 20px;
+    background: var(--surface);
+    border: 1px solid var(--danger-border);
+    box-shadow: var(--shadow-card);
+    text-align: center;
+  }
+
+  .missing-root-card h2 {
+    margin: 0 0 0.6rem;
+    font-size: 1.35rem;
+  }
+
+  .missing-root-card p {
+    margin: 0 0 1.35rem;
+    color: var(--muted);
+    font-size: 0.94rem;
+  }
+
+  .recover-btn {
+    border: none;
+    border-radius: 999px;
+    padding: 0.65rem 1.4rem;
+    font-size: 0.92rem;
+    font-weight: 600;
+    background: var(--accent);
+    color: var(--accent-text);
+    cursor: pointer;
   }
 
   @media (max-width: 760px) {
