@@ -2,7 +2,12 @@
   import { onMount } from "svelte";
   import EmptyState from "./lib/EmptyState.svelte";
   import RepoCardGrid from "./lib/RepoCardGrid.svelte";
-  import { scanLibrary, type RepoCard } from "./lib/library";
+  import {
+    getStatus,
+    scanLibrary,
+    type RepoCard,
+    type RepoStatus,
+  } from "./lib/library";
   import {
     getPrefs,
     parseCommandError,
@@ -12,10 +17,49 @@
 
   let prefs = $state<Prefs | null>(null);
   let repos = $state<RepoCard[]>([]);
+  let statuses = $state<Record<string, RepoStatus>>({});
+  let loadingStatusPaths = $state<Record<string, boolean>>({});
   let loading = $state(true);
   let scanning = $state(false);
   let pickingFolder = $state(false);
   let errorMessage = $state<string | null>(null);
+
+  async function loadStatuses(repoList: RepoCard[]) {
+    if (repoList.length === 0) return;
+
+    const loadingMap: Record<string, boolean> = {};
+    for (const repo of repoList) {
+      loadingMap[repo.path] = true;
+    }
+    loadingStatusPaths = loadingMap;
+
+    await Promise.all(
+      repoList.map(async (repo) => {
+        try {
+          const res = await getStatus([repo.path]);
+          const repoStatus = res.statuses[repo.path];
+          if (repoStatus) {
+            statuses = { ...statuses, [repo.path]: repoStatus };
+          }
+        } catch (err) {
+          const parsed = parseCommandError(err);
+          statuses = {
+            ...statuses,
+            [repo.path]: {
+              branch: null,
+              dirty: false,
+              ahead: null,
+              behind: null,
+              upstream: null,
+              error: parsed.message,
+            },
+          };
+        } finally {
+          loadingStatusPaths = { ...loadingStatusPaths, [repo.path]: false };
+        }
+      }),
+    );
+  }
 
   async function refreshLibrary() {
     if (!prefs?.root_path) return;
@@ -24,6 +68,7 @@
     try {
       const result = await scanLibrary();
       repos = result.repos;
+      void loadStatuses(result.repos);
     } catch (err) {
       errorMessage = parseCommandError(err).message;
     } finally {
@@ -113,6 +158,8 @@
       <RepoCardGrid
         rootPath={prefs.root_path}
         {repos}
+        {statuses}
+        {loadingStatusPaths}
         {scanning}
         onRefresh={refreshLibrary}
       />

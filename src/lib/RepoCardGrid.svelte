@@ -1,14 +1,23 @@
 <script lang="ts">
-  import type { RepoCard } from "./library";
+  import type { RepoCard, RepoStatus } from "./library";
 
   interface Props {
     rootPath: string;
     repos: RepoCard[];
+    statuses?: Record<string, RepoStatus>;
+    loadingStatusPaths?: Record<string, boolean>;
     scanning?: boolean;
     onRefresh?: () => void;
   }
 
-  let { rootPath, repos, scanning = false, onRefresh }: Props = $props();
+  let {
+    rootPath,
+    repos,
+    statuses = {},
+    loadingStatusPaths = {},
+    scanning = false,
+    onRefresh,
+  }: Props = $props();
 </script>
 
 <section class="library-section" aria-label="Repository library">
@@ -45,6 +54,8 @@
   {:else}
     <div class="card-grid">
       {#each repos as repo (repo.id)}
+        {@const status = statuses[repo.path] ?? repo.status ?? null}
+        {@const isStatusLoading = Boolean(loadingStatusPaths[repo.path])}
         <article class="repo-card">
           <div class="card-top">
             <div class="repo-icon" aria-hidden="true">
@@ -54,6 +65,38 @@
               <h3 class="repo-name">{repo.name}</h3>
               <p class="repo-path" title={repo.path}>{repo.path}</p>
             </div>
+          </div>
+
+          <div class="status-row">
+            {#if isStatusLoading && !status}
+              <span class="badge badge-neutral">Checking status…</span>
+            {:else if status?.error}
+              <span class="badge badge-error" title={status.error}>
+                Status error: {status.error}
+              </span>
+            {:else if status}
+              <span class="badge badge-branch">
+                {status.branch ?? "unknown"}
+              </span>
+
+              {#if status.dirty}
+                <span class="badge badge-warn">Dirty</span>
+              {/if}
+
+              {#if status.upstream === null}
+                <span class="badge badge-neutral">No upstream</span>
+              {:else if (status.ahead ?? 0) === 0 && (status.behind ?? 0) === 0 && !status.dirty}
+                <span class="badge badge-ok">In sync</span>
+              {/if}
+
+              {#if (status.ahead ?? 0) > 0}
+                <span class="badge badge-info">↑{status.ahead}</span>
+              {/if}
+
+              {#if (status.behind ?? 0) > 0}
+                <span class="badge badge-warn">↓{status.behind}</span>
+              {/if}
+            {/if}
           </div>
         </article>
       {/each}
@@ -198,5 +241,58 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .status-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    min-height: 1.5rem;
+  }
+
+  .badge {
+    font-size: 0.74rem;
+    font-weight: 600;
+    padding: 0.15rem 0.5rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .badge-branch {
+    background: color-mix(in srgb, var(--muted) 12%, transparent);
+    color: var(--text);
+  }
+
+  .badge-ok {
+    background: color-mix(in srgb, #1a7f37 14%, transparent);
+    border-color: color-mix(in srgb, #1a7f37 35%, transparent);
+    color: #1a7f37;
+  }
+
+  .badge-warn {
+    background: color-mix(in srgb, #9a6700 14%, transparent);
+    border-color: color-mix(in srgb, #9a6700 35%, transparent);
+    color: #9a6700;
+  }
+
+  .badge-info {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+    color: var(--accent);
+  }
+
+  .badge-neutral {
+    background: transparent;
+    color: var(--muted);
+  }
+
+  .badge-error {
+    background: var(--danger-bg);
+    border-color: var(--danger-border);
+    color: var(--danger-text);
   }
 </style>

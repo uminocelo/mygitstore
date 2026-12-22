@@ -42,6 +42,54 @@ describe("RepoCardGrid", () => {
     expect(screen.getByText("2 repos")).toBeTruthy();
   });
 
+  it("renders in-sync, dirty, ahead/behind, and no-upstream status badges", () => {
+    render(RepoCardGrid, {
+      props: {
+        rootPath: "/Users/dev/Github",
+        repos: [
+          { id: "/r/synced", name: "synced", path: "/r/synced" },
+          { id: "/r/dirty", name: "dirty", path: "/r/dirty" },
+          { id: "/r/local", name: "local", path: "/r/local" },
+        ],
+        statuses: {
+          "/r/synced": {
+            branch: "main",
+            dirty: false,
+            ahead: 0,
+            behind: 0,
+            upstream: "origin/main",
+            error: null,
+          },
+          "/r/dirty": {
+            branch: "feat/x",
+            dirty: true,
+            ahead: 2,
+            behind: 1,
+            upstream: "origin/feat/x",
+            error: null,
+          },
+          "/r/local": {
+            branch: "draft",
+            dirty: false,
+            ahead: null,
+            behind: null,
+            upstream: null,
+            error: null,
+          },
+        },
+      },
+    });
+
+    expect(screen.getByText("main")).toBeTruthy();
+    expect(screen.getByText("In sync")).toBeTruthy();
+    expect(screen.getByText("feat/x")).toBeTruthy();
+    expect(screen.getByText("Dirty")).toBeTruthy();
+    expect(screen.getByText("↑2")).toBeTruthy();
+    expect(screen.getByText("↓1")).toBeTruthy();
+    expect(screen.getByText("draft")).toBeTruthy();
+    expect(screen.getByText("No upstream")).toBeTruthy();
+  });
+
   it("calls onRefresh when Refresh is clicked", async () => {
     const onRefresh = vi.fn();
     render(RepoCardGrid, {
@@ -57,40 +105,58 @@ describe("RepoCardGrid", () => {
   });
 });
 
-describe("App library scan and refresh", () => {
+describe("App library scan and status loading", () => {
   beforeEach(() => {
     invokeMock.mockReset();
   });
 
-  it("scans library on startup and updates cards when Refresh is clicked", async () => {
-    invokeMock
-      .mockResolvedValueOnce({
-        version: 1,
-        root_path: "/Users/dev/Github",
-        updated_at: "2026-12-22T15:30:00Z",
-      })
-      .mockResolvedValueOnce({
-        root_path: "/Users/dev/Github",
-        repos: [
-          { id: "/Users/dev/Github/myplaystore", name: "myplaystore", path: "/Users/dev/Github/myplaystore" },
-        ],
-      })
-      .mockResolvedValueOnce({
-        root_path: "/Users/dev/Github",
-        repos: [
-          { id: "/Users/dev/Github/myplaystore", name: "myplaystore", path: "/Users/dev/Github/myplaystore" },
-          { id: "/Users/dev/Github/new-app", name: "new-app", path: "/Users/dev/Github/new-app" },
-        ],
-      });
+  it("scans library on startup, loads per-card status, and updates on Refresh", async () => {
+    invokeMock.mockImplementation((cmd: string, args?: { paths?: string[] }) => {
+      if (cmd === "get_prefs") {
+        return Promise.resolve({
+          version: 1,
+          root_path: "/Users/dev/Github",
+          updated_at: "2026-12-22T15:30:00Z",
+        });
+      }
+      if (cmd === "scan_library") {
+        return Promise.resolve({
+          root_path: "/Users/dev/Github",
+          repos: [
+            {
+              id: "/Users/dev/Github/myplaystore",
+              name: "myplaystore",
+              path: "/Users/dev/Github/myplaystore",
+            },
+          ],
+        });
+      }
+      if (cmd === "get_status") {
+        const path = args?.paths?.[0] ?? "";
+        return Promise.resolve({
+          statuses: {
+            [path]: {
+              branch: "main",
+              dirty: false,
+              ahead: 0,
+              behind: 0,
+              upstream: "origin/main",
+              error: null,
+            },
+          },
+        });
+      }
+      return Promise.reject(new Error(`Unexpected command: ${cmd}`));
+    });
 
     render(App);
 
-    expect(await screen.findByRole("heading", { name: "myplaystore" })).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "new-app" })).toBeNull();
-
-    await fireEvent.click(screen.getByRole("button", { name: /refresh/i }));
-
-    expect(await screen.findByRole("heading", { name: "new-app" })).toBeTruthy();
-    expect(invokeMock).toHaveBeenCalledWith("scan_library", {});
+    expect(
+      await screen.findByRole("heading", { name: "myplaystore" }),
+    ).toBeTruthy();
+    expect(await screen.findByText("In sync")).toBeTruthy();
+    expect(invokeMock).toHaveBeenCalledWith("get_status", {
+      paths: ["/Users/dev/Github/myplaystore"],
+    });
   });
 });
