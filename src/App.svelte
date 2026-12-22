@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import EmptyState from "./lib/EmptyState.svelte";
+  import RepoCardGrid from "./lib/RepoCardGrid.svelte";
+  import { scanLibrary, type RepoCard } from "./lib/library";
   import {
     getPrefs,
     parseCommandError,
@@ -9,15 +11,34 @@
   } from "./lib/prefs";
 
   let prefs = $state<Prefs | null>(null);
+  let repos = $state<RepoCard[]>([]);
   let loading = $state(true);
+  let scanning = $state(false);
   let pickingFolder = $state(false);
   let errorMessage = $state<string | null>(null);
+
+  async function refreshLibrary() {
+    if (!prefs?.root_path) return;
+    scanning = true;
+    errorMessage = null;
+    try {
+      const result = await scanLibrary();
+      repos = result.repos;
+    } catch (err) {
+      errorMessage = parseCommandError(err).message;
+    } finally {
+      scanning = false;
+    }
+  }
 
   async function loadInitialPrefs() {
     loading = true;
     errorMessage = null;
     try {
       prefs = await getPrefs();
+      if (prefs.root_path) {
+        await refreshLibrary();
+      }
     } catch (err) {
       errorMessage = parseCommandError(err).message;
     } finally {
@@ -36,6 +57,7 @@
         root_path: result.root_path,
         updated_at: new Date().toISOString(),
       };
+      await refreshLibrary();
     } catch (err) {
       const parsed = parseCommandError(err);
       if (parsed.code !== "cancelled") {
@@ -86,19 +108,14 @@
     {#if loading}
       <p class="loading-state">Loading MyPlaystore…</p>
     {:else if !prefs?.root_path}
-      <EmptyState
-        onChooseFolder={handleChooseFolder}
-        busy={pickingFolder}
-      />
+      <EmptyState onChooseFolder={handleChooseFolder} busy={pickingFolder} />
     {:else}
-      <section class="library-placeholder" aria-labelledby="library-root-heading">
-        <h2 id="library-root-heading">Library root configured</h2>
-        <p class="root-path"><code>{prefs.root_path}</code></p>
-        <p class="empty-library-note">
-          No repositories scanned yet. Repository cards will appear here once
-          library scanning is enabled (US-3).
-        </p>
-      </section>
+      <RepoCardGrid
+        rootPath={prefs.root_path}
+        {repos}
+        {scanning}
+        onRefresh={refreshLibrary}
+      />
     {/if}
   </main>
 </div>
@@ -185,25 +202,5 @@
     padding: 0.35rem 0.75rem;
     cursor: pointer;
     font-weight: 600;
-  }
-
-  .library-placeholder {
-    max-width: 640px;
-    margin: 2rem auto;
-    padding: 1.5rem;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-  }
-
-  .root-path {
-    color: var(--muted);
-    word-break: break-all;
-  }
-
-  .empty-library-note {
-    margin: 0.75rem 0 0;
-    color: var(--muted);
-    font-size: 0.9rem;
   }
 </style>
