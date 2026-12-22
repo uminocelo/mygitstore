@@ -31,6 +31,8 @@
     onBulkAction?: (kind: ActionKind) => void;
     onFilterChange?: (filter: ShelfFilter) => void;
     onSearchChange?: (query: string) => void;
+    onRetryBulkJob?: (repoPath: string, kind: ActionKind) => void;
+    onDismissBulkReport?: () => void;
   }
 
   let {
@@ -55,7 +57,11 @@
     onBulkAction,
     onFilterChange,
     onSearchChange,
+    onRetryBulkJob,
+    onDismissBulkReport,
   }: Props = $props();
+
+  let showBulkDetails = $state(false);
 
   const ACTION_LABELS: Record<
     ActionKind,
@@ -97,9 +103,10 @@
           .length
       : 0,
   );
-  let bulkOkCount = $derived(
-    bulkRun ? bulkRun.jobs.filter((j) => j.state === "ok").length : 0,
+  let bulkOkJobs = $derived(
+    bulkRun ? bulkRun.jobs.filter((j) => j.state === "ok") : [],
   );
+  let bulkOkCount = $derived(bulkOkJobs.length);
   let bulkFailedJobs = $derived(
     bulkRun ? bulkRun.jobs.filter((j) => j.state === "error") : [],
   );
@@ -286,14 +293,55 @@
         <strong>Running bulk {bulkRun.kind}…</strong>
         <span>{bulkDoneCount} / {bulkRun.jobs.length} done</span>
       {:else}
-        <strong>Bulk {bulkRun.kind} complete:</strong>
-        <span>{bulkOkCount} succeeded, {bulkFailedJobs.length} failed</span>
+        <div class="bulk-header-row">
+          <div>
+            <strong>Bulk {bulkRun.kind} complete:</strong>
+            <span>{bulkOkCount} succeeded, {bulkFailedJobs.length} failed</span>
+          </div>
+          <div class="bulk-header-actions">
+            {#if bulkOkJobs.length > 0}
+              <button
+                type="button"
+                class="store-pill store-pill-ghost"
+                onclick={() => (showBulkDetails = !showBulkDetails)}
+              >
+                {showBulkDetails ? "Hide details" : "Show details"}
+              </button>
+            {/if}
+            <button
+              type="button"
+              class="store-pill store-pill-ghost"
+              onclick={() => onDismissBulkReport?.()}
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
         {#if bulkFailedJobs.length > 0}
           <ul class="bulk-failures">
             {#each bulkFailedJobs as failed (failed.id)}
+              <li class="bulk-failure-item">
+                <span>
+                  <strong>{repoNameFor(failed.repo_id)}:</strong>
+                  {failed.message ?? failed.error_code ?? "Failed"}
+                </span>
+                <button
+                  type="button"
+                  class="store-pill"
+                  onclick={() => onRetryBulkJob?.(failed.repo_id, bulkRun.kind)}
+                >
+                  Retry
+                </button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        {#if showBulkDetails && bulkOkJobs.length > 0}
+          <ul class="bulk-successes">
+            {#each bulkOkJobs as okJob (okJob.id)}
               <li>
-                <strong>{repoNameFor(failed.repo_id)}:</strong>
-                {failed.message ?? failed.error_code ?? "Failed"}
+                <strong>{repoNameFor(okJob.repo_id)}:</strong>
+                {ACTION_LABELS[okJob.kind].done}
               </li>
             {/each}
           </ul>
@@ -656,10 +704,40 @@
   }
 
   .bulk-failures {
-    margin: 0.5rem 0 0;
+    margin: 0.6rem 0 0;
     padding-left: 1.2rem;
     font-size: 0.84rem;
     color: var(--danger-text);
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+
+  .bulk-header-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+  }
+
+  .bulk-header-actions {
+    display: flex;
+    gap: 0.4rem;
+  }
+
+  .bulk-failure-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+
+  .bulk-successes {
+    margin: 0.6rem 0 0;
+    padding-left: 1.2rem;
+    font-size: 0.84rem;
+    color: var(--ok-text);
   }
 
   .scanning-note {

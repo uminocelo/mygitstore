@@ -455,6 +455,11 @@
         onBulkAction={handleBulkAction}
         onFilterChange={(f) => (activeFilter = f)}
         onSearchChange={(q) => (searchQuery = q)}
+        onRetryBulkJob={(repoPath, kind) => {
+          const target = repos.find((r) => r.path === repoPath);
+          if (target) void handleAction(target, kind);
+        }}
+        onDismissBulkReport={() => (bulkRun = null)}
       />
     {/if}
   </main>

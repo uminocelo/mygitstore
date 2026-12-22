@@ -637,4 +637,60 @@ describe("App library scan and status loading", () => {
       confirmed: true,
     });
   });
+
+  it("shows succeeded details toggle and retries failed repo from bulk report", async () => {
+    const onRetryBulkJob = vi.fn();
+    const onDismissBulkReport = vi.fn();
+
+    render(RepoCardGrid, {
+      props: {
+        rootPath: "/Users/dev/Github",
+        repos: [
+          { id: "/r/a", name: "alpha", path: "/r/a" },
+          { id: "/r/b", name: "beta", path: "/r/b" },
+        ],
+        bulkRun: {
+          id: "bulk-1",
+          kind: "pull",
+          repo_ids: ["/r/a", "/r/b"],
+          state: "done",
+          jobs: [
+            {
+              id: "j1",
+              repo_id: "/r/a",
+              kind: "pull",
+              state: "ok",
+              error_code: null,
+              message: null,
+              started_at: null,
+              finished_at: null,
+            },
+            {
+              id: "j2",
+              repo_id: "/r/b",
+              kind: "pull",
+              state: "error",
+              error_code: "git_failed",
+              message: "Merge conflict",
+              started_at: null,
+              finished_at: null,
+            },
+          ],
+        },
+        onRetryBulkJob,
+        onDismissBulkReport,
+      },
+    });
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /show details/i }),
+    );
+    expect(screen.getByText(/pulled/i)).toBeTruthy();
+
+    await fireEvent.click(screen.getByRole("button", { name: /^retry$/i }));
+    expect(onRetryBulkJob).toHaveBeenCalledWith("/r/b", "pull");
+
+    await fireEvent.click(screen.getByRole("button", { name: /dismiss/i }));
+    expect(onDismissBulkReport).toHaveBeenCalledTimes(1);
+  });
 });
