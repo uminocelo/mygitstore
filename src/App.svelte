@@ -1,31 +1,49 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import EmptyState from "./lib/EmptyState.svelte";
-  import { getPrefs, type Prefs } from "./lib/prefs";
+  import {
+    getPrefs,
+    parseCommandError,
+    setRootPath,
+    type Prefs,
+  } from "./lib/prefs";
 
   let prefs = $state<Prefs | null>(null);
   let loading = $state(true);
-  let startupError = $state<string | null>(null);
-  let pickerNotice = $state<string | null>(null);
+  let pickingFolder = $state(false);
+  let errorMessage = $state<string | null>(null);
 
   async function loadInitialPrefs() {
     loading = true;
-    startupError = null;
+    errorMessage = null;
     try {
       prefs = await getPrefs();
     } catch (err) {
-      startupError =
-        err instanceof Error
-          ? err.message
-          : "Unable to load MyPlaystore preferences.";
+      errorMessage = parseCommandError(err).message;
     } finally {
       loading = false;
     }
   }
 
-  function handleChooseFolder() {
-    pickerNotice =
-      "Folder selection will be enabled in the next step (US-2).";
+  async function handleChooseFolder() {
+    if (pickingFolder) return;
+    pickingFolder = true;
+    errorMessage = null;
+    try {
+      const result = await setRootPath({ pick: true });
+      prefs = {
+        version: prefs?.version ?? 1,
+        root_path: result.root_path,
+        updated_at: new Date().toISOString(),
+      };
+    } catch (err) {
+      const parsed = parseCommandError(err);
+      if (parsed.code !== "cancelled") {
+        errorMessage = parsed.message;
+      }
+    } finally {
+      pickingFolder = false;
+    }
   }
 
   onMount(() => {
@@ -39,28 +57,47 @@
       <span class="brand-name">MyPlaystore</span>
       <span class="brand-tag">Local Git Library</span>
     </div>
+
+    {#if prefs?.root_path}
+      <button
+        type="button"
+        class="secondary-btn"
+        disabled={pickingFolder}
+        onclick={handleChooseFolder}
+      >
+        {pickingFolder ? "Choosing…" : "Change folder"}
+      </button>
+    {/if}
   </header>
 
   <main class="content">
-    {#if startupError}
+    {#if errorMessage}
       <div class="error-banner" role="alert">
-        <strong>Could not start library view:</strong>
-        <span>{startupError}</span>
-        <button type="button" class="retry-btn" onclick={loadInitialPrefs}>
-          Retry
-        </button>
+        <strong>Error:</strong>
+        <span>{errorMessage}</span>
+        {#if !prefs}
+          <button type="button" class="retry-btn" onclick={loadInitialPrefs}>
+            Retry
+          </button>
+        {/if}
       </div>
-    {:else if loading}
+    {/if}
+
+    {#if loading}
       <p class="loading-state">Loading MyPlaystore…</p>
     {:else if !prefs?.root_path}
       <EmptyState
         onChooseFolder={handleChooseFolder}
-        statusMessage={pickerNotice}
+        busy={pickingFolder}
       />
     {:else}
-      <section class="library-placeholder">
-        <h2>Library root configured</h2>
+      <section class="library-placeholder" aria-labelledby="library-root-heading">
+        <h2 id="library-root-heading">Library root configured</h2>
         <p class="root-path"><code>{prefs.root_path}</code></p>
+        <p class="empty-library-note">
+          No repositories scanned yet. Repository cards will appear here once
+          library scanning is enabled (US-3).
+        </p>
       </section>
     {/if}
   </main>
@@ -99,6 +136,21 @@
     color: var(--muted);
   }
 
+  .secondary-btn {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 0.4rem 0.8rem;
+    font-size: 0.85rem;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .secondary-btn:hover:not(:disabled) {
+    border-color: var(--accent);
+  }
+
   .content {
     flex: 1;
     padding: 1.5rem;
@@ -112,7 +164,7 @@
 
   .error-banner {
     max-width: 640px;
-    margin: 2rem auto;
+    margin: 0 auto 1.5rem;
     padding: 1rem 1.25rem;
     border-radius: 10px;
     background: var(--danger-bg);
@@ -146,5 +198,12 @@
 
   .root-path {
     color: var(--muted);
+    word-break: break-all;
+  }
+
+  .empty-library-note {
+    margin: 0.75rem 0 0;
+    color: var(--muted);
+    font-size: 0.9rem;
   }
 </style>
