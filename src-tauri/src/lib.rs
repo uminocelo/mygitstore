@@ -1,13 +1,16 @@
+pub mod actions;
 pub mod git;
 pub mod open;
 pub mod prefs;
 pub mod scanner;
 pub mod status;
 
+use actions::{ActionKind, ActionTracker, RunActionResponse};
 use open::OpenFolderResponse;
 use prefs::{CommandError, Prefs, SetRootPathResponse};
 use scanner::ScanLibraryResponse;
 use status::GetStatusResponse;
+use std::sync::Arc;
 use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 
@@ -113,16 +116,35 @@ async fn open_in_file_manager(
         .map_err(|err| CommandError::new("os_open_failed", format!("Open task failed: {err}")))?
 }
 
+/// Runs a git action (`fetch`, `pull`, `push`) for a single repository.
+#[tauri::command]
+async fn run_action(
+    app: tauri::AppHandle,
+    tracker: tauri::State<'_, Arc<ActionTracker>>,
+    path: String,
+    kind: ActionKind,
+) -> Result<RunActionResponse, CommandError> {
+    let prefs_path = prefs_file_path(&app)?;
+    let tracker = Arc::clone(tracker.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        actions::run_action_from_prefs(&tracker, &prefs_path, &path, kind)
+    })
+    .await
+    .map_err(|err| CommandError::new("git_failed", format!("Action task failed: {err}")))?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(Arc::new(ActionTracker::default()))
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             get_prefs,
             set_root_path,
             scan_library,
             get_status,
-            open_in_file_manager
+            open_in_file_manager,
+            run_action
         ])
         .run(tauri::generate_context!())
         .expect("error while running MyPlaystore");
