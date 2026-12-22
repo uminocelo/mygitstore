@@ -71,6 +71,10 @@ describe("App initial prefs and root selection", () => {
       })
       .mockResolvedValueOnce({
         root_path: "/Users/dev/Github",
+      })
+      .mockResolvedValueOnce({
+        root_path: "/Users/dev/Github",
+        repos: [],
       });
 
     render(App);
