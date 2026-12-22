@@ -1,14 +1,18 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+  import { onDestroy, onMount } from "svelte";
   import EmptyState from "./lib/EmptyState.svelte";
   import RepoCardGrid from "./lib/RepoCardGrid.svelte";
   import {
     getStatus,
     openInFileManager,
     runAction,
+    runBulk,
     scanLibrary,
     type ActionJob,
     type ActionKind,
+    type ActionProgressPayload,
+    type BulkRun,
     type RepoCard,
     type RepoStatus,
   } from "./lib/library";
@@ -23,11 +27,14 @@
   let repos = $state<RepoCard[]>([]);
   let statuses = $state<Record<string, RepoStatus>>({});
   let actions = $state<Record<string, ActionJob>>({});
+  let selectedPaths = $state<Record<string, boolean>>({});
+  let bulkRun = $state<BulkRun | null>(null);
   let loadingStatusPaths = $state<Record<string, boolean>>({});
   let loading = $state(true);
   let scanning = $state(false);
   let pickingFolder = $state(false);
   let errorMessage = $state<string | null>(null);
+  let unlistenProgress: UnlistenFn | null = null;
 
   async function loadStatuses(repoList: RepoCard[]) {
     if (repoList.length === 0) return;
@@ -166,8 +173,85 @@
     }
   }
 
+  function handleToggleSelect(repo: RepoCard) {
+    selectedPaths = {
+      ...selectedPaths,
+      [repo.path]: !selectedPaths[repo.path],
+    };
+  }
+
+  function handleSelectAll() {
+    const next: Record<string, boolean> = {};
+    for (const repo of repos) {
+      next[repo.path] = true;
+    }
+    selectedPaths = next;
+  }
+
+  function handleClearSelection() {
+    selectedPaths = {};
+  }
+
+  async function handleBulkAction(kind: "fetch" | "pull") {
+    errorMessage = null;
+    const chosen = repos
+      .filter((r) => Boolean(selectedPaths[r.path]))
+      .map((r) => r.path);
+
+    try {
+      const res = await runBulk(kind, chosen.length > 0 ? chosen : undefined);
+      bulkRun = res.bulk;
+      const nextActions = { ...actions };
+      for (const job of res.bulk.jobs) {
+        nextActions[job.repo_id] = job;
+      }
+      actions = nextActions;
+    } catch (err) {
+      errorMessage = parseCommandError(err).message;
+    }
+  }
+
+  function applyProgressEvent(payload: ActionProgressPayload) {
+    const job = payload.job;
+    actions = { ...actions, [job.repo_id]: job };
+
+    if (bulkRun && payload.bulk_id === bulkRun.id) {
+      const updatedJobs = bulkRun.jobs.map((existing) =>
+        existing.repo_id === job.repo_id ? job : existing,
+      );
+      const allDone = updatedJobs.every(
+        (j) => j.state === "ok" || j.state === "error",
+      );
+      bulkRun = {
+        ...bulkRun,
+        jobs: updatedJobs,
+        state: allDone ? "done" : "running",
+      };
+    }
+
+    if (job.state === "ok") {
+      const target = repos.find((r) => r.path === job.repo_id);
+      if (target) {
+        void loadStatuses([target]);
+      }
+    }
+  }
+
   onMount(() => {
     void loadInitialPrefs();
+    void listen<ActionProgressPayload>("action://progress", (event) => {
+      applyProgressEvent(event.payload);
+    })
+      .then((unlisten) => {
+        unlistenProgress = unlisten;
+      })
+      .catch(() => {
+        // Ignore event registration failure in non-Tauri test environments
+      });
+  });
+
+  onDestroy(() => {
+    unlistenProgress?.();
   });
 </script>
 
@@ -213,11 +297,17 @@
         {repos}
         {statuses}
         {actions}
+        {selectedPaths}
+        {bulkRun}
         {loadingStatusPaths}
         {scanning}
         onRefresh={refreshLibrary}
         onOpenFolder={handleOpenFolder}
         onAction={handleAction}
+        onToggleSelect={handleToggleSelect}
+        onSelectAll={handleSelectAll}
+        onClearSelection={handleClearSelection}
+        onBulkAction={handleBulkAction}
       />
     {/if}
   </main>
