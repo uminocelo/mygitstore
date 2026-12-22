@@ -2,7 +2,7 @@
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { onDestroy, onMount } from "svelte";
   import EmptyState from "./lib/EmptyState.svelte";
-  import RepoCardGrid from "./lib/RepoCardGrid.svelte";
+  import RepoCardGrid, { type ShelfFilter } from "./lib/RepoCardGrid.svelte";
   import {
     getStatus,
     openInFileManager,
@@ -34,7 +34,16 @@
   let scanning = $state(false);
   let pickingFolder = $state(false);
   let errorMessage = $state<string | null>(null);
+  let activeFilter = $state<ShelfFilter>("all");
+  let searchQuery = $state("");
   let unlistenProgress: UnlistenFn | null = null;
+
+  let updatesCount = $derived(
+    repos.filter((r) => (statuses[r.path]?.behind ?? 0) > 0).length,
+  );
+  let dirtyCount = $derived(
+    repos.filter((r) => Boolean(statuses[r.path]?.dirty)).length,
+  );
 
   async function loadStatuses(repoList: RepoCard[]) {
     if (repoList.length === 0) return;
@@ -255,24 +264,87 @@
   });
 </script>
 
-<div class="shell">
-  <header class="topbar">
+<div class="app-frame">
+  <aside class="sidebar" aria-label="Store navigation">
     <div class="brand">
-      <span class="brand-name">MyPlaystore</span>
-      <span class="brand-tag">Local Git Library</span>
+      <div class="brand-icon" aria-hidden="true">
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" />
+          <path d="M12 12l8-4.5" />
+          <path d="M12 12v9" />
+          <path d="M12 12L4 7.5" />
+        </svg>
+      </div>
+      <div>
+        <span class="brand-name">MyPlaystore</span>
+        <span class="brand-tag">Local Git Store</span>
+      </div>
     </div>
 
     {#if prefs?.root_path}
-      <button
-        type="button"
-        class="secondary-btn"
-        disabled={pickingFolder}
-        onclick={handleChooseFolder}
-      >
-        {pickingFolder ? "Choosing…" : "Change folder"}
-      </button>
+      <nav class="nav-list">
+        <button
+          type="button"
+          class={activeFilter === "all" ? "nav-item nav-item-active" : "nav-item"}
+          onclick={() => (activeFilter = "all")}
+        >
+          <span>Discover</span>
+          <span class="nav-count">{repos.length}</span>
+        </button>
+        <button
+          type="button"
+          class={activeFilter === "updates"
+            ? "nav-item nav-item-active"
+            : "nav-item"}
+          onclick={() => (activeFilter = "updates")}
+        >
+          <span>Updates</span>
+          <span class="nav-count">{updatesCount}</span>
+        </button>
+        <button
+          type="button"
+          class={activeFilter === "dirty"
+            ? "nav-item nav-item-active"
+            : "nav-item"}
+          onclick={() => (activeFilter = "dirty")}
+        >
+          <span>Modified</span>
+          <span class="nav-count">{dirtyCount}</span>
+        </button>
+        <button
+          type="button"
+          class={activeFilter === "local"
+            ? "nav-item nav-item-active"
+            : "nav-item"}
+          onclick={() => (activeFilter = "local")}
+        >
+          <span>Local Only</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <p class="footer-label">Library Root</p>
+        <p class="footer-path" title={prefs.root_path}>{prefs.root_path}</p>
+        <button
+          type="button"
+          class="change-folder-btn"
+          disabled={pickingFolder}
+          onclick={handleChooseFolder}
+        >
+          {pickingFolder ? "Choosing…" : "Change folder"}
+        </button>
+      </div>
     {/if}
-  </header>
+  </aside>
 
   <main class="content">
     {#if errorMessage}
@@ -301,6 +373,8 @@
         {bulkRun}
         {loadingStatusPaths}
         {scanning}
+        {activeFilter}
+        {searchQuery}
         onRefresh={refreshLibrary}
         onOpenFolder={handleOpenFolder}
         onAction={handleAction}
@@ -308,62 +382,151 @@
         onSelectAll={handleSelectAll}
         onClearSelection={handleClearSelection}
         onBulkAction={handleBulkAction}
+        onFilterChange={(f) => (activeFilter = f)}
+        onSearchChange={(q) => (searchQuery = q)}
       />
     {/if}
   </main>
 </div>
 
 <style>
-  .shell {
+  .app-frame {
     min-height: 100vh;
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: 230px minmax(0, 1fr);
   }
 
-  .topbar {
+  .sidebar {
+    background: var(--sidebar-bg);
+    border-right: 1px solid var(--border);
+    padding: 1.25rem 0.9rem;
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0.9rem 1.5rem;
-    background: var(--surface);
-    border-bottom: 1px solid var(--border);
+    flex-direction: column;
+    gap: 1.5rem;
   }
 
   .brand {
     display: flex;
-    align-items: baseline;
-    gap: 0.65rem;
+    align-items: center;
+    gap: 0.7rem;
+    padding: 0 0.4rem;
+  }
+
+  .brand-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    display: grid;
+    place-items: center;
+    background: linear-gradient(135deg, #0a84ff, #5e5ce6);
+    color: #ffffff;
+    box-shadow: 0 4px 10px rgba(10, 132, 255, 0.25);
+    flex-shrink: 0;
   }
 
   .brand-name {
-    font-size: 1.05rem;
+    display: block;
+    font-size: 1rem;
     font-weight: 700;
-    letter-spacing: -0.01em;
+    letter-spacing: -0.015em;
   }
 
   .brand-tag {
-    font-size: 0.8rem;
+    display: block;
+    font-size: 0.74rem;
     color: var(--muted);
   }
 
-  .secondary-btn {
-    border: 1px solid var(--border);
-    background: var(--surface);
+  .nav-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+  }
+
+  .nav-item {
+    border: none;
+    background: transparent;
     color: var(--text);
-    border-radius: 6px;
-    padding: 0.4rem 0.8rem;
-    font-size: 0.85rem;
+    border-radius: 10px;
+    padding: 0.55rem 0.75rem;
+    font-size: 0.9rem;
     font-weight: 500;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+    text-align: left;
+    transition: background 0.12s ease;
+  }
+
+  .nav-item:hover {
+    background: var(--border);
+  }
+
+  .nav-item-active {
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 650;
+  }
+
+  .nav-count {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--muted);
+    background: var(--surface);
+    padding: 0.08rem 0.48rem;
+    border-radius: 999px;
+  }
+
+  .nav-item-active .nav-count {
+    color: var(--accent);
+  }
+
+  .sidebar-footer {
+    margin-top: auto;
+    padding: 0.85rem;
+    border-radius: 14px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+  }
+
+  .footer-label {
+    margin: 0;
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+  }
+
+  .footer-path {
+    margin: 0.25rem 0 0.65rem;
+    font-size: 0.78rem;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .change-folder-btn {
+    width: 100%;
+    border: 1px solid var(--border);
+    background: var(--pill-bg);
+    color: var(--text);
+    border-radius: 999px;
+    padding: 0.4rem 0.75rem;
+    font-size: 0.8rem;
+    font-weight: 600;
     cursor: pointer;
   }
 
-  .secondary-btn:hover:not(:disabled) {
-    border-color: var(--accent);
+  .change-folder-btn:hover:not(:disabled) {
+    background: var(--pill-hover);
   }
 
   .content {
-    flex: 1;
-    padding: 1.5rem;
+    padding: 1.75rem 2rem;
+    min-width: 0;
   }
 
   .loading-state {
@@ -373,10 +536,10 @@
   }
 
   .error-banner {
-    max-width: 640px;
+    max-width: 720px;
     margin: 0 auto 1.5rem;
-    padding: 1rem 1.25rem;
-    border-radius: 10px;
+    padding: 0.9rem 1.2rem;
+    border-radius: 14px;
     background: var(--danger-bg);
     border: 1px solid var(--danger-border);
     color: var(--danger-text);
@@ -391,9 +554,20 @@
     border: 1px solid var(--danger-border);
     background: transparent;
     color: var(--danger-text);
-    border-radius: 6px;
-    padding: 0.35rem 0.75rem;
+    border-radius: 999px;
+    padding: 0.35rem 0.85rem;
     cursor: pointer;
     font-weight: 600;
+  }
+
+  @media (max-width: 760px) {
+    .app-frame {
+      grid-template-columns: 1fr;
+    }
+
+    .sidebar {
+      border-right: none;
+      border-bottom: 1px solid var(--border);
+    }
   }
 </style>

@@ -284,6 +284,30 @@ describe("RepoCardGrid", () => {
     expect(screen.getByText("1 succeeded, 1 failed")).toBeTruthy();
     expect(screen.getByText("Authentication failed.")).toBeTruthy();
   });
+
+  it("filters cards by search query", async () => {
+    const onSearchChange = vi.fn();
+    render(RepoCardGrid, {
+      props: {
+        rootPath: "/Users/dev/Github",
+        repos: [
+          { id: "/r/a", name: "alpha-app", path: "/r/a" },
+          { id: "/r/b", name: "beta-tool", path: "/r/b" },
+        ],
+        searchQuery: "alpha",
+        onSearchChange,
+      },
+    });
+
+    expect(screen.getByRole("heading", { name: "alpha-app" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "beta-tool" })).toBeNull();
+
+    const searchInput = screen.getByRole("searchbox", {
+      name: /search repositories/i,
+    });
+    await fireEvent.input(searchInput, { target: { value: "beta" } });
+    expect(onSearchChange).toHaveBeenCalledWith("beta");
+  });
 });
 
 describe("App library scan and status loading", () => {

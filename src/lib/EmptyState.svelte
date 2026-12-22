@@ -9,10 +9,10 @@
 </script>
 
 <section class="empty-state" aria-labelledby="onboarding-title">
-  <div class="icon-badge" aria-hidden="true">
+  <div class="store-emblem" aria-hidden="true">
     <svg
-      width="32"
-      height="32"
+      width="36"
+      height="36"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -26,16 +26,17 @@
     </svg>
   </div>
 
+  <p class="eyebrow">Welcome to MyPlaystore</p>
   <h2 id="onboarding-title">Choose your library folder</h2>
   <p class="subtitle">
     Point MyPlaystore to the directory where your local git repositories live
-    (for example, <code>Documents/Github</code>) to browse and update them like
-    a store shelf.
+    (such as <code>Documents/Github</code>) to browse, check updates, and sync
+    them from one App Store–style shelf.
   </p>
 
   <button
     type="button"
-    class="primary-btn"
+    class="primary-pill"
     disabled={busy}
     onclick={onChooseFolder}
   >
@@ -49,61 +50,80 @@
 
 <style>
   .empty-state {
-    max-width: 480px;
-    margin: 4rem auto;
-    padding: 2.5rem 2rem;
+    max-width: 520px;
+    margin: 4.5rem auto;
+    padding: 3rem 2.5rem;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 14px;
+    border-radius: 22px;
+    box-shadow: var(--shadow-card);
     text-align: center;
   }
 
-  .icon-badge {
-    width: 56px;
-    height: 56px;
-    margin: 0 auto 1.25rem;
-    border-radius: 12px;
+  .store-emblem {
+    width: 72px;
+    height: 72px;
+    margin: 0 auto 1.35rem;
+    border-radius: 18px;
     display: grid;
     place-items: center;
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    background: linear-gradient(135deg, #0a84ff, #5e5ce6);
+    color: #ffffff;
+    box-shadow: 0 10px 24px rgba(10, 132, 255, 0.28);
+  }
+
+  .eyebrow {
+    margin: 0 0 0.35rem;
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
     color: var(--accent);
   }
 
   h2 {
-    margin: 0 0 0.65rem;
-    font-size: 1.35rem;
-    font-weight: 650;
+    margin: 0 0 0.7rem;
+    font-size: 1.55rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
   }
 
   .subtitle {
-    margin: 0 0 1.5rem;
+    margin: 0 0 1.75rem;
     color: var(--muted);
-    font-size: 0.95rem;
+    font-size: 0.96rem;
   }
 
   code {
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
       monospace;
     font-size: 0.88em;
-    padding: 0.1rem 0.35rem;
-    border-radius: 4px;
-    background: color-mix(in srgb, var(--muted) 14%, transparent);
+    padding: 0.12rem 0.4rem;
+    border-radius: 6px;
+    background: var(--pill-bg);
   }
 
-  .primary-btn {
+  .primary-pill {
     appearance: none;
     border: none;
-    border-radius: 8px;
-    padding: 0.65rem 1.25rem;
+    border-radius: 999px;
+    padding: 0.72rem 1.6rem;
     font-size: 0.95rem;
     font-weight: 600;
     cursor: pointer;
     background: var(--accent);
     color: var(--accent-text);
+    transition: background 0.15s ease, transform 0.12s ease;
   }
 
-  .primary-btn:hover {
+  .primary-pill:hover:not(:disabled) {
     background: var(--accent-hover);
+    transform: translateY(-1px);
+  }
+
+  .primary-pill:disabled {
+    opacity: 0.6;
+    cursor: default;
   }
 
   .status-note {

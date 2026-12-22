@@ -85,7 +85,7 @@ describe("App initial prefs and root selection", () => {
     await fireEvent.click(button);
 
     expect(invokeMock).toHaveBeenCalledWith("set_root_path", { pick: true });
-    expect(await screen.findByText("/Users/dev/Github")).toBeTruthy();
+    expect((await screen.findAllByText("/Users/dev/Github")).length).toBeGreaterThan(0);
     expect(screen.queryByRole("alert")).toBeNull();
   });
 

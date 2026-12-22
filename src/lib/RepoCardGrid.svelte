@@ -7,6 +7,8 @@
     RepoStatus,
   } from "./library";
 
+  export type ShelfFilter = "all" | "updates" | "dirty" | "local";
+
   interface Props {
     rootPath: string;
     repos: RepoCard[];
@@ -16,6 +18,8 @@
     bulkRun?: BulkRun | null;
     loadingStatusPaths?: Record<string, boolean>;
     scanning?: boolean;
+    activeFilter?: ShelfFilter;
+    searchQuery?: string;
     onRefresh?: () => void;
     onOpenFolder?: (repo: RepoCard) => void;
     onAction?: (repo: RepoCard, kind: ActionKind) => void;
@@ -23,6 +27,8 @@
     onSelectAll?: () => void;
     onClearSelection?: () => void;
     onBulkAction?: (kind: "fetch" | "pull") => void;
+    onFilterChange?: (filter: ShelfFilter) => void;
+    onSearchChange?: (query: string) => void;
   }
 
   let {
@@ -34,6 +40,8 @@
     bulkRun = null,
     loadingStatusPaths = {},
     scanning = false,
+    activeFilter = "all",
+    searchQuery = "",
     onRefresh,
     onOpenFolder,
     onAction,
@@ -41,7 +49,39 @@
     onSelectAll,
     onClearSelection,
     onBulkAction,
+    onFilterChange,
+    onSearchChange,
   }: Props = $props();
+
+  const ACTION_LABELS: Record<
+    ActionKind,
+    { idle: string; busy: string; done: string }
+  > = {
+    fetch: { idle: "Fetch", busy: "Fetching…", done: "Fetched" },
+    pull: { idle: "Pull", busy: "Pulling…", done: "Pulled" },
+    push: { idle: "Push", busy: "Pushing…", done: "Pushed" },
+  };
+
+  const ICON_GRADIENTS = [
+    "linear-gradient(135deg, #0a84ff, #5e5ce6)",
+    "linear-gradient(135deg, #30d158, #00c7be)",
+    "linear-gradient(135deg, #ff9f0a, #ff375f)",
+    "linear-gradient(135deg, #bf5af2, #5e5ce6)",
+    "linear-gradient(135deg, #64d2ff, #0a84ff)",
+    "linear-gradient(135deg, #ff453a, #ff9f0a)",
+  ];
+
+  function gradientFor(name: string): string {
+    let hash = 0;
+    for (let i = 0; i < name.length; i += 1) {
+      hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+    }
+    return ICON_GRADIENTS[hash % ICON_GRADIENTS.length];
+  }
+
+  function statusFor(repo: RepoCard): RepoStatus | null {
+    return statuses[repo.path] ?? repo.status ?? null;
+  }
 
   let selectedCount = $derived(
     repos.filter((repo) => Boolean(selectedPaths[repo.path])).length,
@@ -49,7 +89,8 @@
   let isBulkRunning = $derived(bulkRun?.state === "running");
   let bulkDoneCount = $derived(
     bulkRun
-      ? bulkRun.jobs.filter((j) => j.state === "ok" || j.state === "error").length
+      ? bulkRun.jobs.filter((j) => j.state === "ok" || j.state === "error")
+          .length
       : 0,
   );
   let bulkOkCount = $derived(
@@ -59,59 +100,84 @@
     bulkRun ? bulkRun.jobs.filter((j) => j.state === "error") : [],
   );
 
+  let updatesCount = $derived(
+    repos.filter((r) => (statusFor(r)?.behind ?? 0) > 0).length,
+  );
+  let dirtyCount = $derived(
+    repos.filter((r) => Boolean(statusFor(r)?.dirty)).length,
+  );
+
+  let filteredRepos = $derived.by(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return repos.filter((repo) => {
+      if (
+        q &&
+        !repo.name.toLowerCase().includes(q) &&
+        !repo.path.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      const st = statusFor(repo);
+      if (activeFilter === "updates") {
+        return (st?.behind ?? 0) > 0;
+      }
+      if (activeFilter === "dirty") {
+        return Boolean(st?.dirty);
+      }
+      if (activeFilter === "local") {
+        return st !== null && st.upstream === null && !st.error;
+      }
+      return true;
+    });
+  });
+
   function repoNameFor(repoId: string): string {
     return repos.find((r) => r.path === repoId)?.name ?? repoId;
   }
-
-  const ACTION_LABELS: Record<ActionKind, { idle: string; busy: string; done: string }> = {
-    fetch: { idle: "Fetch", busy: "Fetching…", done: "Fetched" },
-    pull: { idle: "Pull", busy: "Pulling…", done: "Pulled" },
-    push: { idle: "Push", busy: "Pushing…", done: "Pushed" },
-  };
 </script>
 
 <section class="library-section" aria-label="Repository library">
-  <div class="library-header">
-    <div>
-      <h2>Installed Repositories</h2>
+  <div class="store-toolbar">
+    <div class="title-block">
+      <h2>Discover</h2>
       <p class="library-meta">
-        <code>{rootPath}</code>
-        <span class="dot">·</span>
         <span>{repos.length} {repos.length === 1 ? "repo" : "repos"}</span>
+        <span class="dot">·</span>
+        <code>{rootPath}</code>
       </p>
     </div>
 
-    <div class="header-actions">
+    <div class="toolbar-controls">
       {#if repos.length > 0}
-        <button
-          type="button"
-          class="refresh-btn"
-          disabled={isBulkRunning}
-          onclick={() => (selectedCount === repos.length ? onClearSelection?.() : onSelectAll?.())}
-        >
-          {selectedCount === repos.length ? "Clear selection" : "Select all"}
-        </button>
-        <button
-          type="button"
-          class="refresh-btn"
-          disabled={isBulkRunning}
-          onclick={() => onBulkAction?.("fetch")}
-        >
-          {selectedCount > 0 ? `Bulk fetch (${selectedCount})` : "Bulk fetch"}
-        </button>
-        <button
-          type="button"
-          class="refresh-btn"
-          disabled={isBulkRunning}
-          onclick={() => onBulkAction?.("pull")}
-        >
-          {selectedCount > 0 ? `Bulk pull (${selectedCount})` : "Bulk pull"}
-        </button>
+        <label class="search-box">
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="11" cy="11" r="8" />
+            <path d="m21 21-4.3-4.3" />
+          </svg>
+          <input
+            type="search"
+            placeholder="Search repositories"
+            aria-label="Search repositories"
+            value={searchQuery}
+            oninput={(e) =>
+              onSearchChange?.((e.currentTarget as HTMLInputElement).value)}
+          />
+        </label>
       {/if}
 
       <button
         type="button"
-        class="refresh-btn"
+        class="pill-btn"
         disabled={scanning}
         onclick={onRefresh}
       >
@@ -120,11 +186,88 @@
     </div>
   </div>
 
+  {#if repos.length > 0}
+    <div class="hero-banner">
+      <div class="hero-copy">
+        <span class="hero-kicker">LOCAL GIT STORE</span>
+        <h3>
+          {#if updatesCount > 0}
+            {updatesCount}
+            {updatesCount === 1 ? "repository has" : "repositories have"}
+            updates
+          {:else if dirtyCount > 0}
+            {dirtyCount}
+            {dirtyCount === 1 ? "repository has" : "repositories have"}
+            uncommitted changes
+          {:else}
+            All repositories at a glance
+          {/if}
+        </h3>
+        <p>
+          Fetch remotes, fast-forward pull updates, or jump straight into Finder.
+        </p>
+      </div>
+
+      <div class="hero-actions">
+        <button
+          type="button"
+          class="hero-pill hero-pill-secondary"
+          disabled={isBulkRunning}
+          onclick={() =>
+            selectedCount === repos.length
+              ? onClearSelection?.()
+              : onSelectAll?.()}
+        >
+          {selectedCount === repos.length ? "Clear selection" : "Select all"}
+        </button>
+        <button
+          type="button"
+          class="hero-pill hero-pill-secondary"
+          disabled={isBulkRunning}
+          onclick={() => onBulkAction?.("fetch")}
+        >
+          {selectedCount > 0 ? `Bulk fetch (${selectedCount})` : "Bulk fetch"}
+        </button>
+        <button
+          type="button"
+          class="hero-pill hero-pill-primary"
+          disabled={isBulkRunning}
+          onclick={() => onBulkAction?.("pull")}
+        >
+          {selectedCount > 0 ? `Bulk pull (${selectedCount})` : "Bulk pull"}
+        </button>
+      </div>
+    </div>
+
+    <div class="filter-pills" role="tablist" aria-label="Filter repositories">
+      {#each [
+        { id: "all", label: "All" },
+        { id: "updates", label: "Updates" },
+        { id: "dirty", label: "Modified" },
+        { id: "local", label: "Local Only" },
+      ] as const as tab}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeFilter === tab.id}
+          class={activeFilter === tab.id
+            ? "filter-pill filter-pill-active"
+            : "filter-pill"}
+          onclick={() => onFilterChange?.(tab.id)}
+        >
+          {tab.label}
+        </button>
+      {/each}
+    </div>
+  {/if}
+
   {#if bulkRun}
     <div
-      class="bulk-banner"
-      class:bulk-banner-done={bulkRun.state === "done" && bulkFailedJobs.length === 0}
-      class:bulk-banner-warn={bulkRun.state === "done" && bulkFailedJobs.length > 0}
+      class={bulkRun.state === "done"
+        ? bulkFailedJobs.length === 0
+          ? "bulk-banner bulk-banner-done"
+          : "bulk-banner bulk-banner-warn"
+        : "bulk-banner"}
       role="status"
     >
       {#if bulkRun.state === "running"}
@@ -157,30 +300,53 @@
         Refresh.
       </p>
     </div>
+  {:else if filteredRepos.length === 0}
+    <div class="empty-library">
+      <h3>No matching repositories</h3>
+      <p>Try clearing your search or switching back to the All filter.</p>
+    </div>
   {:else}
     <div class="card-grid">
-      {#each repos as repo (repo.id)}
-        {@const status = statuses[repo.path] ?? repo.status ?? null}
+      {#each filteredRepos as repo (repo.id)}
+        {@const status = statusFor(repo)}
         {@const action = actions[repo.path] ?? repo.action ?? null}
         {@const isActionRunning = action?.state === "running"}
         {@const isActionQueued = action?.state === "queued"}
         {@const isStatusLoading = Boolean(loadingStatusPaths[repo.path])}
-        <article class="repo-card">
+        {@const hasUpdates = (status?.behind ?? 0) > 0}
+        <article
+          class={selectedPaths[repo.path]
+            ? "repo-card repo-card-selected"
+            : "repo-card"}
+        >
           <div class="card-top">
-            <input
-              type="checkbox"
-              class="repo-select"
-              aria-label={`Select ${repo.name}`}
-              checked={Boolean(selectedPaths[repo.path])}
-              disabled={isBulkRunning}
-              onchange={() => onToggleSelect?.(repo)}
-            />
-            <div class="repo-icon" aria-hidden="true">
+            <div
+              class="repo-icon"
+              style={`background: ${gradientFor(repo.name)}`}
+              aria-hidden="true"
+            >
               {repo.name.slice(0, 1).toUpperCase()}
             </div>
+
             <div class="repo-title-wrap">
-              <h3 class="repo-name">{repo.name}</h3>
-              <p class="repo-path" title={repo.path}>{repo.path}</p>
+              <div class="title-line">
+                <h3 class="repo-name">{repo.name}</h3>
+                <input
+                  type="checkbox"
+                  class="repo-select"
+                  aria-label={`Select ${repo.name}`}
+                  checked={Boolean(selectedPaths[repo.path])}
+                  disabled={isBulkRunning}
+                  onchange={() => onToggleSelect?.(repo)}
+                />
+              </div>
+              <p class="repo-path" title={repo.path}>
+                {#if status?.upstream}
+                  {status.upstream}
+                {:else}
+                  {repo.path}
+                {/if}
+              </p>
             </div>
           </div>
 
@@ -235,7 +401,9 @@
               {#each ["fetch", "pull", "push"] as const as kind}
                 <button
                   type="button"
-                  class="card-action-btn"
+                  class={kind === "pull" && hasUpdates
+                    ? "store-pill store-pill-primary"
+                    : "store-pill"}
                   disabled={isActionRunning || isActionQueued}
                   onclick={() => onAction?.(repo, kind)}
                 >
@@ -247,7 +415,7 @@
             </div>
             <button
               type="button"
-              class="card-action-btn"
+              class="store-pill store-pill-ghost"
               onclick={() => onOpenFolder?.(repo)}
             >
               Open folder
@@ -261,36 +429,198 @@
 
 <style>
   .library-section {
-    max-width: 1080px;
+    max-width: 1140px;
     margin: 0 auto;
   }
 
-  .library-header {
+  .store-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 1.25rem;
+  }
+
+  h2 {
+    margin: 0;
+    font-size: 1.85rem;
+    font-weight: 750;
+    letter-spacing: -0.025em;
+  }
+
+  .library-meta {
+    margin: 0.2rem 0 0;
+    font-size: 0.84rem;
+    color: var(--muted);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+  }
+
+  .toolbar-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+  }
+
+  .search-box {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.42rem 0.75rem;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    min-width: 220px;
+  }
+
+  .search-box:focus-within {
+    border-color: var(--accent);
+    color: var(--text);
+  }
+
+  .search-box input {
+    border: none;
+    outline: none;
+    background: transparent;
+    color: var(--text);
+    font-size: 0.86rem;
+    width: 100%;
+  }
+
+  .pill-btn {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    border-radius: 999px;
+    padding: 0.46rem 1rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+
+  .pill-btn:hover:not(:disabled) {
+    border-color: var(--accent);
+  }
+
+  .pill-btn:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+
+  .hero-banner {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 1rem;
-    margin-bottom: 1.5rem;
+    gap: 1.25rem;
+    padding: 1.5rem 1.75rem;
+    margin-bottom: 1.25rem;
+    border-radius: 20px;
+    background: linear-gradient(135deg, #0071e3 0%, #5e5ce6 100%);
+    color: #ffffff;
+    box-shadow: 0 12px 30px rgba(0, 113, 227, 0.22);
   }
 
-  .header-actions {
+  .hero-kicker {
+    display: inline-block;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    opacity: 0.85;
+    margin-bottom: 0.25rem;
+  }
+
+  .hero-copy h3 {
+    margin: 0;
+    font-size: 1.35rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  .hero-copy p {
+    margin: 0.25rem 0 0;
+    font-size: 0.9rem;
+    opacity: 0.9;
+  }
+
+  .hero-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem;
+    gap: 0.55rem;
+  }
+
+  .hero-pill {
+    border: none;
+    border-radius: 999px;
+    padding: 0.52rem 1.05rem;
+    font-size: 0.84rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.12s ease, opacity 0.15s ease;
+  }
+
+  .hero-pill:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+
+  .hero-pill:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+
+  .hero-pill-primary {
+    background: #ffffff;
+    color: #0071e3;
+  }
+
+  .hero-pill-secondary {
+    background: rgba(255, 255, 255, 0.18);
+    color: #ffffff;
+    backdrop-filter: blur(8px);
+  }
+
+  .filter-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    margin-bottom: 1.25rem;
+  }
+
+  .filter-pill {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--muted);
+    border-radius: 999px;
+    padding: 0.36rem 0.9rem;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .filter-pill-active {
+    background: var(--text);
+    border-color: var(--text);
+    color: var(--surface);
   }
 
   .bulk-banner {
     margin-bottom: 1.25rem;
-    padding: 0.85rem 1.1rem;
-    border-radius: 10px;
+    padding: 0.9rem 1.15rem;
+    border-radius: 14px;
     background: var(--surface);
     border: 1px solid var(--border);
     font-size: 0.9rem;
+    box-shadow: var(--shadow-card);
   }
 
   .bulk-banner-done {
-    border-color: color-mix(in srgb, #1a7f37 40%, transparent);
+    border-color: rgba(40, 167, 69, 0.4);
   }
 
   .bulk-banner-warn {
@@ -304,54 +634,6 @@
     color: var(--danger-text);
   }
 
-  .repo-select {
-    flex-shrink: 0;
-    width: 16px;
-    height: 16px;
-    cursor: pointer;
-  }
-
-  .card-feedback-queued {
-    background: color-mix(in srgb, var(--muted) 10%, transparent);
-    color: var(--muted);
-  }
-
-  h2 {
-    margin: 0;
-    font-size: 1.25rem;
-    font-weight: 650;
-  }
-
-  .library-meta {
-    margin: 0.25rem 0 0;
-    font-size: 0.85rem;
-    color: var(--muted);
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.4rem;
-  }
-
-  .refresh-btn {
-    border: 1px solid var(--border);
-    background: var(--surface);
-    color: var(--text);
-    border-radius: 8px;
-    padding: 0.5rem 0.95rem;
-    font-size: 0.88rem;
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  .refresh-btn:hover:not(:disabled) {
-    border-color: var(--accent);
-  }
-
-  .refresh-btn:disabled {
-    opacity: 0.6;
-    cursor: default;
-  }
-
   .scanning-note {
     color: var(--muted);
     text-align: center;
@@ -359,16 +641,17 @@
   }
 
   .empty-library {
-    padding: 2.5rem 1.5rem;
+    padding: 3rem 1.5rem;
     text-align: center;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: 18px;
+    box-shadow: var(--shadow-card);
   }
 
   .empty-library h3 {
     margin: 0 0 0.5rem;
-    font-size: 1.05rem;
+    font-size: 1.1rem;
   }
 
   .empty-library p {
@@ -379,56 +662,82 @@
 
   .card-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
     gap: 1rem;
   }
 
   .repo-card {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 1.1rem;
+    border-radius: 18px;
+    padding: 1.15rem;
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
-    transition: border-color 0.15s ease;
+    gap: 0.8rem;
+    box-shadow: var(--shadow-card);
+    transition: transform 0.16s ease, box-shadow 0.16s ease,
+      border-color 0.16s ease;
   }
 
   .repo-card:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-card-hover);
+    border-color: var(--border-strong);
+  }
+
+  .repo-card-selected {
     border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-soft);
   }
 
   .card-top {
     display: flex;
     align-items: center;
-    gap: 0.85rem;
+    gap: 0.9rem;
     min-width: 0;
   }
 
   .repo-icon {
     flex-shrink: 0;
-    width: 42px;
-    height: 42px;
-    border-radius: 10px;
+    width: 54px;
+    height: 54px;
+    border-radius: 14px;
     display: grid;
     place-items: center;
-    font-weight: 700;
-    font-size: 1.1rem;
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
-    color: var(--accent);
+    font-weight: 750;
+    font-size: 1.35rem;
+    color: #ffffff;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
   }
 
   .repo-title-wrap {
+    flex: 1;
     min-width: 0;
+  }
+
+  .title-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
   }
 
   .repo-name {
     margin: 0;
-    font-size: 1rem;
+    font-size: 1.02rem;
     font-weight: 650;
+    letter-spacing: -0.01em;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .repo-select {
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    accent-color: var(--accent);
+    cursor: pointer;
   }
 
   .repo-path {
@@ -448,11 +757,10 @@
   }
 
   .badge {
-    font-size: 0.74rem;
+    font-size: 0.73rem;
     font-weight: 600;
-    padding: 0.15rem 0.5rem;
+    padding: 0.18rem 0.55rem;
     border-radius: 999px;
-    border: 1px solid var(--border);
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -460,44 +768,40 @@
   }
 
   .badge-branch {
-    background: color-mix(in srgb, var(--muted) 12%, transparent);
+    background: var(--pill-bg);
     color: var(--text);
   }
 
   .badge-ok {
-    background: color-mix(in srgb, #1a7f37 14%, transparent);
-    border-color: color-mix(in srgb, #1a7f37 35%, transparent);
-    color: #1a7f37;
+    background: var(--ok-bg);
+    color: var(--ok-text);
   }
 
   .badge-warn {
-    background: color-mix(in srgb, #9a6700 14%, transparent);
-    border-color: color-mix(in srgb, #9a6700 35%, transparent);
-    color: #9a6700;
+    background: var(--warn-bg);
+    color: var(--warn-text);
   }
 
   .badge-info {
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
-    border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+    background: var(--accent-soft);
     color: var(--accent);
   }
 
   .badge-neutral {
-    background: transparent;
+    background: var(--pill-bg);
     color: var(--muted);
   }
 
   .badge-error {
     background: var(--danger-bg);
-    border-color: var(--danger-border);
     color: var(--danger-text);
   }
 
   .card-feedback {
     margin: 0;
     font-size: 0.78rem;
-    padding: 0.4rem 0.55rem;
-    border-radius: 6px;
+    padding: 0.42rem 0.65rem;
+    border-radius: 10px;
     word-break: break-word;
   }
 
@@ -507,9 +811,14 @@
     color: var(--danger-text);
   }
 
+  .card-feedback-queued {
+    background: var(--pill-bg);
+    color: var(--muted);
+  }
+
   .card-feedback-ok {
-    background: color-mix(in srgb, #1a7f37 10%, transparent);
-    color: #1a7f37;
+    background: var(--ok-bg);
+    color: var(--ok-text);
   }
 
   .card-actions {
@@ -518,7 +827,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 0.45rem;
-    padding-top: 0.35rem;
+    padding-top: 0.55rem;
     border-top: 1px solid var(--border);
   }
 
@@ -527,24 +836,45 @@
     gap: 0.35rem;
   }
 
-  .card-action-btn {
-    border: 1px solid var(--border);
-    background: transparent;
-    color: var(--text);
-    border-radius: 6px;
-    padding: 0.32rem 0.65rem;
-    font-size: 0.78rem;
-    font-weight: 500;
-    cursor: pointer;
-  }
-
-  .card-action-btn:hover:not(:disabled) {
-    border-color: var(--accent);
+  .store-pill {
+    border: none;
+    background: var(--pill-bg);
     color: var(--accent);
+    border-radius: 999px;
+    padding: 0.36rem 0.8rem;
+    font-size: 0.78rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.14s ease, color 0.14s ease;
   }
 
-  .card-action-btn:disabled {
-    opacity: 0.55;
+  .store-pill:hover:not(:disabled) {
+    background: var(--pill-hover);
+  }
+
+  .store-pill:disabled {
+    opacity: 0.5;
     cursor: default;
+  }
+
+  .store-pill-primary {
+    background: var(--accent);
+    color: var(--accent-text);
+  }
+
+  .store-pill-primary:hover:not(:disabled) {
+    background: var(--accent-hover);
+  }
+
+  .store-pill-ghost {
+    background: transparent;
+    color: var(--muted);
+    border: 1px solid var(--border);
+  }
+
+  .store-pill-ghost:hover:not(:disabled) {
+    color: var(--text);
+    border-color: var(--border-strong);
+    background: var(--pill-bg);
   }
 </style>
