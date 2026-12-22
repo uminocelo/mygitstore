@@ -1,10 +1,11 @@
 <script lang="ts">
   interface Props {
     onChooseFolder?: () => void;
+    busy?: boolean;
     statusMessage?: string | null;
   }
 
-  let { onChooseFolder, statusMessage = null }: Props = $props();
+  let { onChooseFolder, busy = false, statusMessage = null }: Props = $props();
 </script>
 
 <section class="empty-state" aria-labelledby="onboarding-title">
@@ -32,8 +33,13 @@
     a store shelf.
   </p>
 
-  <button type="button" class="primary-btn" onclick={onChooseFolder}>
-    Choose folder
+  <button
+    type="button"
+    class="primary-btn"
+    disabled={busy}
+    onclick={onChooseFolder}
+  >
+    {busy ? "Choosing folder…" : "Choose folder"}
   </button>
 
   {#if statusMessage}

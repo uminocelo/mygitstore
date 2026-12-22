@@ -32,7 +32,7 @@ describe("EmptyState", () => {
   });
 });
 
-describe("App initial prefs state", () => {
+describe("App initial prefs and root selection", () => {
   beforeEach(() => {
     invokeMock.mockReset();
   });
@@ -60,5 +60,80 @@ describe("App initial prefs state", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("prefs backend unavailable");
+  });
+
+  it("displays selected absolute path when Choose folder succeeds", async () => {
+    invokeMock
+      .mockResolvedValueOnce({
+        version: 1,
+        root_path: null,
+        updated_at: "2026-12-22T15:30:00Z",
+      })
+      .mockResolvedValueOnce({
+        root_path: "/Users/dev/Github",
+      });
+
+    render(App);
+
+    const button = await screen.findByRole("button", {
+      name: /choose folder/i,
+    });
+    await fireEvent.click(button);
+
+    expect(invokeMock).toHaveBeenCalledWith("set_root_path", { pick: true });
+    expect(await screen.findByText("/Users/dev/Github")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps empty state unchanged without error when folder picker is cancelled", async () => {
+    invokeMock
+      .mockResolvedValueOnce({
+        version: 1,
+        root_path: null,
+        updated_at: "2026-12-22T15:30:00Z",
+      })
+      .mockRejectedValueOnce({
+        error: {
+          code: "cancelled",
+          message: "Folder selection was cancelled.",
+        },
+      });
+
+    render(App);
+
+    const button = await screen.findByRole("button", {
+      name: /choose folder/i,
+    });
+    await fireEvent.click(button);
+
+    expect(
+      await screen.findByRole("button", { name: /choose folder/i }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("shows validation error if set_root_path rejects with validation_failed", async () => {
+    invokeMock
+      .mockResolvedValueOnce({
+        version: 1,
+        root_path: null,
+        updated_at: "2026-12-22T15:30:00Z",
+      })
+      .mockRejectedValueOnce({
+        error: {
+          code: "validation_failed",
+          message: "Selected path must be a folder.",
+        },
+      });
+
+    render(App);
+
+    const button = await screen.findByRole("button", {
+      name: /choose folder/i,
+    });
+    await fireEvent.click(button);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Selected path must be a folder.");
   });
 });
