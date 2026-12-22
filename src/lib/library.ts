@@ -38,3 +38,9 @@ export async function scanLibrary(
 export async function getStatus(paths: string[]): Promise<GetStatusResponse> {
   return invoke<GetStatusResponse>("get_status", { paths });
 }
+
+export async function openInFileManager(
+  path: string,
+): Promise<{ ok: boolean }> {
+  return invoke<{ ok: boolean }>("open_in_file_manager", { path });
+}

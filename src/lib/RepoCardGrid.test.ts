@@ -103,6 +103,25 @@ describe("RepoCardGrid", () => {
     await fireEvent.click(screen.getByRole("button", { name: /refresh/i }));
     expect(onRefresh).toHaveBeenCalledTimes(1);
   });
+
+  it("calls onOpenFolder when Open folder is clicked", async () => {
+    const onOpenFolder = vi.fn();
+    const repo = {
+      id: "/Users/dev/Github/alpha",
+      name: "alpha",
+      path: "/Users/dev/Github/alpha",
+    };
+    render(RepoCardGrid, {
+      props: {
+        rootPath: "/Users/dev/Github",
+        repos: [repo],
+        onOpenFolder,
+      },
+    });
+
+    await fireEvent.click(screen.getByRole("button", { name: /open folder/i }));
+    expect(onOpenFolder).toHaveBeenCalledWith(repo);
+  });
 });
 
 describe("App library scan and status loading", () => {
@@ -157,6 +176,54 @@ describe("App library scan and status loading", () => {
     expect(await screen.findByText("In sync")).toBeTruthy();
     expect(invokeMock).toHaveBeenCalledWith("get_status", {
       paths: ["/Users/dev/Github/myplaystore"],
+    });
+  });
+
+  it("shows an error alert when open_in_file_manager fails", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "get_prefs") {
+        return Promise.resolve({
+          version: 1,
+          root_path: "/Users/dev/Github",
+          updated_at: "2026-12-22T15:30:00Z",
+        });
+      }
+      if (cmd === "scan_library") {
+        return Promise.resolve({
+          root_path: "/Users/dev/Github",
+          repos: [
+            {
+              id: "/Users/dev/Github/deleted-repo",
+              name: "deleted-repo",
+              path: "/Users/dev/Github/deleted-repo",
+            },
+          ],
+        });
+      }
+      if (cmd === "get_status") {
+        return Promise.resolve({ statuses: {} });
+      }
+      if (cmd === "open_in_file_manager") {
+        return Promise.reject({
+          error: {
+            code: "path_missing",
+            message: "Repository folder no longer exists.",
+          },
+        });
+      }
+      return Promise.reject(new Error(`Unexpected command: ${cmd}`));
+    });
+
+    render(App);
+
+    await fireEvent.click(
+      await screen.findByRole("button", { name: /open folder/i }),
+    );
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Repository folder no longer exists.");
+    expect(invokeMock).toHaveBeenCalledWith("open_in_file_manager", {
+      path: "/Users/dev/Github/deleted-repo",
     });
   });
 });

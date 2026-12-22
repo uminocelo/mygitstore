@@ -4,6 +4,7 @@
   import RepoCardGrid from "./lib/RepoCardGrid.svelte";
   import {
     getStatus,
+    openInFileManager,
     scanLibrary,
     type RepoCard,
     type RepoStatus,
@@ -113,6 +114,15 @@
     }
   }
 
+  async function handleOpenFolder(repo: RepoCard) {
+    errorMessage = null;
+    try {
+      await openInFileManager(repo.path);
+    } catch (err) {
+      errorMessage = parseCommandError(err).message;
+    }
+  }
+
   onMount(() => {
     void loadInitialPrefs();
   });
@@ -162,6 +172,7 @@
         {loadingStatusPaths}
         {scanning}
         onRefresh={refreshLibrary}
+        onOpenFolder={handleOpenFolder}
       />
     {/if}
   </main>

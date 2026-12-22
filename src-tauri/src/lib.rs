@@ -1,8 +1,10 @@
 pub mod git;
+pub mod open;
 pub mod prefs;
 pub mod scanner;
 pub mod status;
 
+use open::OpenFolderResponse;
 use prefs::{CommandError, Prefs, SetRootPathResponse};
 use scanner::ScanLibraryResponse;
 use status::GetStatusResponse;
@@ -99,6 +101,18 @@ async fn get_status(
     .map_err(|err| CommandError::new("status_failed", format!("Status task failed: {err}")))?
 }
 
+/// Reveals a repository folder in the OS file manager.
+#[tauri::command]
+async fn open_in_file_manager(
+    app: tauri::AppHandle,
+    path: String,
+) -> Result<OpenFolderResponse, CommandError> {
+    let prefs_path = prefs_file_path(&app)?;
+    tauri::async_runtime::spawn_blocking(move || open::open_from_prefs(&prefs_path, &path))
+        .await
+        .map_err(|err| CommandError::new("os_open_failed", format!("Open task failed: {err}")))?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -107,7 +121,8 @@ pub fn run() {
             get_prefs,
             set_root_path,
             scan_library,
-            get_status
+            get_status,
+            open_in_file_manager
         ])
         .run(tauri::generate_context!())
         .expect("error while running MyPlaystore");

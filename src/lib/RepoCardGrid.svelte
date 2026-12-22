@@ -8,6 +8,7 @@
     loadingStatusPaths?: Record<string, boolean>;
     scanning?: boolean;
     onRefresh?: () => void;
+    onOpenFolder?: (repo: RepoCard) => void;
   }
 
   let {
@@ -17,6 +18,7 @@
     loadingStatusPaths = {},
     scanning = false,
     onRefresh,
+    onOpenFolder,
   }: Props = $props();
 </script>
 
@@ -97,6 +99,16 @@
                 <span class="badge badge-warn">↓{status.behind}</span>
               {/if}
             {/if}
+          </div>
+
+          <div class="card-actions">
+            <button
+              type="button"
+              class="card-action-btn"
+              onclick={() => onOpenFolder?.(repo)}
+            >
+              Open folder
+            </button>
           </div>
         </article>
       {/each}
@@ -294,5 +306,29 @@
     background: var(--danger-bg);
     border-color: var(--danger-border);
     color: var(--danger-text);
+  }
+
+  .card-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    padding-top: 0.25rem;
+    border-top: 1px solid var(--border);
+  }
+
+  .card-action-btn {
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text);
+    border-radius: 6px;
+    padding: 0.32rem 0.65rem;
+    font-size: 0.78rem;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .card-action-btn:hover {
+    border-color: var(--accent);
+    color: var(--accent);
   }
 </style>
