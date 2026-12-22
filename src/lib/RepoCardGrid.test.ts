@@ -573,4 +573,68 @@ describe("App library scan and status loading", () => {
     expect(await screen.findByText("In sync")).toBeTruthy();
     expect(screen.getByText("Fetched")).toBeTruthy();
   });
+
+  it("requires confirmation before running bulk push", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "get_prefs") {
+        return Promise.resolve({
+          version: 1,
+          root_path: "/Users/dev/Github",
+          updated_at: "2026-12-22T15:30:00Z",
+        });
+      }
+      if (cmd === "scan_library") {
+        return Promise.resolve({
+          root_path: "/Users/dev/Github",
+          repos: [
+            {
+              id: "/Users/dev/Github/alpha",
+              name: "alpha",
+              path: "/Users/dev/Github/alpha",
+            },
+          ],
+        });
+      }
+      if (cmd === "get_status") {
+        return Promise.resolve({ statuses: {} });
+      }
+      if (cmd === "run_bulk") {
+        return Promise.resolve({
+          bulk: {
+            id: "bulk-push-1",
+            kind: "push",
+            repo_ids: ["/Users/dev/Github/alpha"],
+            state: "running",
+            jobs: [],
+          },
+        });
+      }
+      return Promise.reject(new Error(`Unexpected command: ${cmd}`));
+    });
+
+    render(App);
+
+    await fireEvent.click(
+      await screen.findByRole("button", { name: /^bulk push$/i }),
+    );
+    expect(
+      screen.getByRole("dialog", { name: /confirm bulk push/i }),
+    ).toBeTruthy();
+    expect(invokeMock).not.toHaveBeenCalledWith("run_bulk", expect.anything());
+
+    await fireEvent.click(screen.getByRole("button", { name: /^cancel$/i }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(invokeMock).not.toHaveBeenCalledWith("run_bulk", expect.anything());
+
+    await fireEvent.click(screen.getByRole("button", { name: /^bulk push$/i }));
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^confirm push$/i }),
+    );
+
+    expect(invokeMock).toHaveBeenCalledWith("run_bulk", {
+      kind: "push",
+      paths: ["/Users/dev/Github/alpha"],
+      confirmed: true,
+    });
+  });
 });
