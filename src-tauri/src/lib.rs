@@ -118,6 +118,32 @@ async fn open_in_file_manager(
         .map_err(|err| CommandError::new("os_open_failed", format!("Open task failed: {err}")))?
 }
 
+/// Opens a repository folder in the configured or detected code editor.
+#[tauri::command]
+async fn open_in_editor(
+    app: tauri::AppHandle,
+    path: String,
+) -> Result<OpenFolderResponse, CommandError> {
+    let prefs_path = prefs_file_path(&app)?;
+    tauri::async_runtime::spawn_blocking(move || open::open_editor_from_prefs(&prefs_path, &path))
+        .await
+        .map_err(|err| CommandError::new("os_open_failed", format!("Editor task failed: {err}")))?
+}
+
+/// Opens a terminal window in the repository directory.
+#[tauri::command]
+async fn open_in_terminal(
+    app: tauri::AppHandle,
+    path: String,
+) -> Result<OpenFolderResponse, CommandError> {
+    let prefs_path = prefs_file_path(&app)?;
+    tauri::async_runtime::spawn_blocking(move || open::open_terminal_from_prefs(&prefs_path, &path))
+        .await
+        .map_err(|err| {
+            CommandError::new("os_open_failed", format!("Terminal task failed: {err}"))
+        })?
+}
+
 /// Runs a git action (`fetch`, `pull`, `push`) for a single repository.
 #[tauri::command]
 async fn run_action(
@@ -181,6 +207,8 @@ pub fn run() {
             scan_library,
             get_status,
             open_in_file_manager,
+            open_in_editor,
+            open_in_terminal,
             run_action,
             run_bulk
         ])

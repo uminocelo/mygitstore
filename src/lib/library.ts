@@ -82,6 +82,14 @@ export async function openInFileManager(
   return invoke<{ ok: boolean }>("open_in_file_manager", { path });
 }
 
+export async function openInEditor(path: string): Promise<{ ok: boolean }> {
+  return invoke<{ ok: boolean }>("open_in_editor", { path });
+}
+
+export async function openInTerminal(path: string): Promise<{ ok: boolean }> {
+  return invoke<{ ok: boolean }>("open_in_terminal", { path });
+}
+
 export async function runAction(
   path: string,
   kind: ActionKind,
