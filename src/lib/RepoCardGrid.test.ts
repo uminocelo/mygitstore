@@ -9,6 +9,10 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: (...args: unknown[]) => invokeMock(...args),
 }));
 
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn().mockResolvedValue(() => {}),
+}));
+
 describe("RepoCardGrid", () => {
   it("renders non-error empty message when repos list is empty", () => {
     render(RepoCardGrid, {
@@ -173,6 +177,112 @@ describe("RepoCardGrid", () => {
     expect(fetchingBtn.disabled).toBe(true);
     expect(screen.getByText("Pulled")).toBeTruthy();
     expect(screen.getByText("No upstream branch configured.")).toBeTruthy();
+  });
+
+  it("renders bulk running progress and mixed completion summary", () => {
+    const { rerender } = render(RepoCardGrid, {
+      props: {
+        rootPath: "/Users/dev/Github",
+        repos: [
+          { id: "/r/a", name: "alpha", path: "/r/a" },
+          { id: "/r/b", name: "beta", path: "/r/b" },
+        ],
+        actions: {
+          "/r/a": {
+            id: "j1",
+            repo_id: "/r/a",
+            kind: "fetch",
+            state: "ok",
+            error_code: null,
+            message: null,
+            started_at: null,
+            finished_at: null,
+          },
+          "/r/b": {
+            id: "j2",
+            repo_id: "/r/b",
+            kind: "fetch",
+            state: "queued",
+            error_code: null,
+            message: null,
+            started_at: null,
+            finished_at: null,
+          },
+        },
+        bulkRun: {
+          id: "bulk-1",
+          kind: "fetch",
+          repo_ids: ["/r/a", "/r/b"],
+          state: "running",
+          jobs: [
+            {
+              id: "j1",
+              repo_id: "/r/a",
+              kind: "fetch",
+              state: "ok",
+              error_code: null,
+              message: null,
+              started_at: null,
+              finished_at: null,
+            },
+            {
+              id: "j2",
+              repo_id: "/r/b",
+              kind: "fetch",
+              state: "queued",
+              error_code: null,
+              message: null,
+              started_at: null,
+              finished_at: null,
+            },
+          ],
+        },
+      },
+    });
+
+    expect(screen.getByText(/running bulk fetch/i)).toBeTruthy();
+    expect(screen.getByText("1 / 2 done")).toBeTruthy();
+    expect(screen.getByText("Queued")).toBeTruthy();
+
+    void rerender({
+      rootPath: "/Users/dev/Github",
+      repos: [
+        { id: "/r/a", name: "alpha", path: "/r/a" },
+        { id: "/r/b", name: "beta", path: "/r/b" },
+      ],
+      bulkRun: {
+        id: "bulk-1",
+        kind: "fetch",
+        repo_ids: ["/r/a", "/r/b"],
+        state: "done",
+        jobs: [
+          {
+            id: "j1",
+            repo_id: "/r/a",
+            kind: "fetch",
+            state: "ok",
+            error_code: null,
+            message: null,
+            started_at: null,
+            finished_at: null,
+          },
+          {
+            id: "j2",
+            repo_id: "/r/b",
+            kind: "fetch",
+            state: "error",
+            error_code: "auth_failed",
+            message: "Authentication failed.",
+            started_at: null,
+            finished_at: null,
+          },
+        ],
+      },
+    });
+
+    expect(screen.getByText(/bulk fetch complete:/i)).toBeTruthy();
+    expect(screen.getByText("1 succeeded, 1 failed")).toBeTruthy();
+    expect(screen.getByText("Authentication failed.")).toBeTruthy();
   });
 });
 
