@@ -125,6 +125,36 @@ export interface CloneRepoResponse {
   path: string;
 }
 
+export interface RepoPullRequest {
+  number: number;
+  title: string;
+  state: string;
+  is_draft: boolean;
+  head_branch: string;
+  base_branch: string;
+  author: string | null;
+  url: string;
+  updated_at: string;
+  review_decision: string | null;
+}
+
+export interface RepoWorkflowRun {
+  id: number;
+  title: string;
+  workflow_name: string;
+  status: string;
+  conclusion: string | null;
+  head_branch: string;
+  event: string;
+  url: string;
+  created_at: string;
+}
+
+export interface RepoGithubActivity {
+  pull_requests: RepoPullRequest[];
+  workflow_runs: RepoWorkflowRun[];
+}
+
 export interface ScanLibraryResponse {
   root_path: string;
   repos: RepoCard[];
@@ -163,6 +193,19 @@ export async function openInTerminal(path: string): Promise<{ ok: boolean }> {
 
 export async function getRepoDetail(path: string): Promise<RepoDetail> {
   return invoke<RepoDetail>("get_repo_detail", { path });
+}
+
+export async function getRepoCommitHistory(
+  path: string,
+  limit?: number,
+): Promise<CommitNode[]> {
+  return invoke<CommitNode[]>("get_repo_commit_history", { path, limit });
+}
+
+export async function getRepoGithubActivity(
+  path: string,
+): Promise<RepoGithubActivity> {
+  return invoke<RepoGithubActivity>("get_repo_github_activity", { path });
 }
 
 export async function listRemoteRepos(

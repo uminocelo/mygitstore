@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <defs>
+    <clipPath id="mygitstore-hex-clip">
+      <path d="M53.2 8.2 C57.4 5.8 62.6 5.8 66.8 8.2 L101.6 28.3 C105.8 30.7 108.4 35.2 108.4 40.1 L108.4 79.9 C108.4 84.8 105.8 89.3 101.6 91.7 L66.8 111.8 C62.6 114.2 57.4 114.2 53.2 111.8 L18.4 91.7 C14.2 89.3 11.6 84.8 11.6 79.9 L11.6 40.1 C11.6 35.2 14.2 30.7 18.4 28.3 Z"/>
+    </clipPath>
+    <linearGradient id="hex-top" x1="16" y1="6" x2="96" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34e38c"/>
+      <stop offset="100%" stop-color="#05c470"/>
+    </linearGradient>
+    <linearGradient id="hex-left" x1="10" y1="12" x2="62" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2ac7ff"/>
+      <stop offset="100%" stop-color="#0a84ff"/>
+    </linearGradient>
+    <linearGradient id="hex-right" x1="60" y1="30" x2="112" y2="92" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffd52e"/>
+      <stop offset="100%" stop-color="#ff9900"/>
+    </linearGradient>
+    <linearGradient id="hex-bottom" x1="20" y1="112" x2="96" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ff2e55"/>
+      <stop offset="100%" stop-color="#f23e36"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#mygitstore-hex-clip)">
+    <polygon points="8,6 112,6 60,60" fill="url(#hex-top)"/>
+    <polygon points="8,6 60,60 8,114" fill="url(#hex-left)"/>
+    <polygon points="112,6 112,114 60,60" fill="url(#hex-right)"/>
+    <polygon points="8,114 60,60 112,114" fill="url(#hex-bottom)"/>
+  </g>
+  <g fill="none" stroke="#ffffff" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M46 37 L46 79"/>
+    <path d="M46 53 C46 61 74 56 74 47"/>
+  </g>
+  <circle cx="46" cy="36" r="7.2" fill="#ffffff"/>
+  <circle cx="46" cy="82" r="7.2" fill="#ffffff"/>
+  <circle cx="74" cy="44" r="7.2" fill="#ffffff"/>
+</svg>
