@@ -34,9 +34,15 @@ export interface GraphRowLayout {
   outgoing: GraphOutgoingEdge[];
 }
 
+export interface GitGraphLegendItem {
+  color: string;
+  label: string;
+}
+
 export interface GitGraphLayout {
   rows: GraphRowLayout[];
   laneCount: number;
+  legend: GitGraphLegendItem[];
 }
 
 interface ActiveLane {
@@ -44,9 +50,28 @@ interface ActiveLane {
   color: string;
 }
 
+function pickBranchLabel(refs: string[]): string | null {
+  for (const raw of refs) {
+    if (raw.startsWith("HEAD -> ")) {
+      return raw.slice("HEAD -> ".length).trim();
+    }
+  }
+  for (const raw of refs) {
+    if (!raw.startsWith("tag: ") && !raw.startsWith("origin/")) {
+      return raw.trim();
+    }
+  }
+  for (const raw of refs) {
+    if (!raw.startsWith("tag: ") && raw !== "origin/HEAD") {
+      return raw.trim();
+    }
+  }
+  return null;
+}
+
 /**
  * Computes per-commit lane assignments, branch colors, pass-through rails,
- * and incoming/outgoing edges for a topological/date-ordered commit list.
+ * incoming/outgoing edges, and a branch color legend.
  */
 export function buildGitGraphLayout(
   commits: GraphCommitInput[],
@@ -54,6 +79,8 @@ export function buildGitGraphLayout(
   const activeLanes: (ActiveLane | null)[] = [];
   let nextColorIdx = 0;
   let maxLane = 0;
+  const colorOrder: string[] = [];
+  const colorLabels = new Map<string, string>();
 
   const allocColor = (): string => {
     const color = GRAPH_LANE_COLORS[nextColorIdx % GRAPH_LANE_COLORS.length];
@@ -151,6 +178,16 @@ export function buildGitGraphLayout(
       }
     }
 
+    if (!colorOrder.includes(nodeColor)) {
+      colorOrder.push(nodeColor);
+    }
+    if (!colorLabels.has(nodeColor)) {
+      const label = pickBranchLabel(commit.refs);
+      if (label) {
+        colorLabels.set(nodeColor, label);
+      }
+    }
+
     return {
       lane: nodeLane,
       color: nodeColor,
@@ -161,8 +198,14 @@ export function buildGitGraphLayout(
     };
   });
 
+  const legend: GitGraphLegendItem[] = colorOrder.map((color, idx) => ({
+    color,
+    label: colorLabels.get(color) ?? `branch ${idx + 1}`,
+  }));
+
   return {
     rows,
     laneCount: Math.max(1, maxLane + 1),
+    legend,
   };
 }

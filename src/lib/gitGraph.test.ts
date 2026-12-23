@@ -61,5 +61,9 @@ describe("buildGitGraphLayout", () => {
       { lane: 1, color: GRAPH_LANE_COLORS[1] },
     ]);
     expect(layout.rows[3].outgoing).toEqual([]);
+    expect(layout.legend).toEqual([
+      { color: GRAPH_LANE_COLORS[0], label: "main" },
+      { color: GRAPH_LANE_COLORS[1], label: "feat" },
+    ]);
   });
 });

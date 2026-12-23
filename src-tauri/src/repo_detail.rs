@@ -318,6 +318,40 @@ pub fn get_repo_detail_from_prefs(
     get_repo_detail_for_root(Path::new(&root_str), Path::new(target_path))
 }
 
+/// Loads extended commit history (up to `limit`, default 500) for `target_path`.
+pub fn get_repo_commit_history_from_prefs(
+    prefs_path: &Path,
+    target_path: &str,
+    limit: Option<usize>,
+) -> Result<Vec<CommitNode>, CommandError> {
+    let (prefs, _) = load_prefs_from_path(prefs_path);
+    let root_str = prefs
+        .root_path
+        .ok_or_else(|| CommandError::new("root_unset", "No library root folder is configured."))?;
+    let canonical = validate_path_under_root(Path::new(&root_str), Path::new(target_path))?;
+    let count = limit.unwrap_or(500).clamp(1, 2000).to_string();
+
+    let output = git::run(
+        &canonical,
+        &[
+            "log",
+            "--all",
+            "-n",
+            &count,
+            "--date-order",
+            "--format=%H%x1f%h%x1f%P%x1f%D%x1f%s%x1f%an%x1f%ar",
+        ],
+    )
+    .map_err(|err| match err {
+        GitError::NotFound => CommandError::new("git_not_found", "git executable not found."),
+        GitError::Io(msg) | GitError::NonZero { stderr: msg, .. } => {
+            CommandError::new("git_failed", sanitize_stderr(&msg))
+        }
+    })?;
+
+    Ok(parse_commits(&output.stdout))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

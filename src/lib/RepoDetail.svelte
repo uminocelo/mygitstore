@@ -4,15 +4,19 @@
     GRAPH_LANE_COLORS,
     type GitGraphLayout,
   } from "./gitGraph";
-  import type {
-    ActionJob,
-    ActionKind,
-    RepoCard,
-    RepoDetail,
-    RepoGithubActivity,
-    RepoPullRequest,
-    RepoWorkflowRun,
+  import LiquidGlassModal from "./LiquidGlassModal.svelte";
+  import {
+    getRepoCommitHistory,
+    type ActionJob,
+    type ActionKind,
+    type CommitNode,
+    type RepoCard,
+    type RepoDetail,
+    type RepoGithubActivity,
+    type RepoPullRequest,
+    type RepoWorkflowRun,
   } from "./library";
+  import { parseCommandError } from "./prefs";
 
   interface Props {
     repo: RepoCard;
@@ -78,13 +82,87 @@
   const laneX = (lane: number): number => RAIL_PAD_X + lane * LANE_SPACING;
 
   let graphLayout = $derived.by((): GitGraphLayout => {
-    if (!detail) return { rows: [], laneCount: 1 };
+    if (!detail) return { rows: [], laneCount: 1, legend: [] };
     return buildGitGraphLayout(detail.commits);
   });
 
   let railWidth = $derived(
     Math.max(32, RAIL_PAD_X * 2 + (graphLayout.laneCount - 1) * LANE_SPACING),
   );
+
+  type DetailModalKind =
+    | "commits"
+    | "prs"
+    | "actions"
+    | "branches"
+    | "worktrees"
+    | "working-tree"
+    | null;
+
+  let activeModal = $state<DetailModalKind>(null);
+  let fullCommits = $state<CommitNode[] | null>(null);
+  let loadingFullHistory = $state(false);
+  let fullHistoryError = $state<string | null>(null);
+
+  $effect(() => {
+    void repo.path;
+    activeModal = null;
+    fullCommits = null;
+    loadingFullHistory = false;
+    fullHistoryError = null;
+  });
+
+  let fullGraphLayout = $derived.by((): GitGraphLayout => {
+    if (!fullCommits) return { rows: [], laneCount: 1, legend: [] };
+    return buildGitGraphLayout(fullCommits);
+  });
+
+  let fullRailWidth = $derived(
+    Math.max(
+      32,
+      RAIL_PAD_X * 2 + (fullGraphLayout.laneCount - 1) * LANE_SPACING,
+    ),
+  );
+
+  let previewPullRequests = $derived.by((): RepoPullRequest[] => {
+    if (!githubActivity) return [];
+    const open = githubActivity.pull_requests
+      .filter((pr) => pr.state === "OPEN")
+      .slice(0, 3);
+    const merged = githubActivity.pull_requests
+      .filter((pr) => pr.state === "MERGED")
+      .slice(0, 2);
+    return [...open, ...merged];
+  });
+
+  let previewWorkflowRuns = $derived(
+    githubActivity ? githubActivity.workflow_runs.slice(0, 5) : [],
+  );
+  let previewLocalBranches = $derived(localBranches.slice(0, 5));
+  let previewWorktrees = $derived(detail ? detail.worktrees.slice(0, 5) : []);
+  let previewChangedFiles = $derived(
+    detail ? detail.changed_files.slice(0, 5) : [],
+  );
+
+  async function openFullHistoryModal() {
+    activeModal = "commits";
+    if (fullCommits !== null || loadingFullHistory) return;
+    const targetPath = repo.path;
+    loadingFullHistory = true;
+    fullHistoryError = null;
+    try {
+      const commits = await getRepoCommitHistory(targetPath, 500);
+      if (repo.path !== targetPath) return;
+      fullCommits = commits;
+    } catch (err) {
+      if (repo.path !== targetPath) return;
+      fullHistoryError = parseCommandError(err).message;
+    } finally {
+      if (repo.path === targetPath) {
+        loadingFullHistory = false;
+      }
+    }
+  }
 
   function prStateLabel(pr: RepoPullRequest): string {
     if (pr.is_draft && pr.state === "OPEN") return "Draft";
@@ -131,6 +209,194 @@
     });
   }
 </script>
+
+{#snippet commitGraphView(
+  commits: CommitNode[],
+  layout: GitGraphLayout,
+  width: number,
+)}
+  {#if layout.legend.length > 0}
+    <div class="graph-legend" aria-label="Branch color legend">
+      {#each layout.legend as item (item.color)}
+        <span class="legend-pill">
+          <span class="legend-dot" style={`background: ${item.color};`}></span>
+          <span>{item.label}</span>
+        </span>
+      {/each}
+    </div>
+  {/if}
+
+  <div class="commit-graph">
+    {#each commits as commit, idx (commit.sha)}
+      {@const row = layout.rows[idx] ?? {
+        lane: 0,
+        color: GRAPH_LANE_COLORS[0],
+        isMerge: false,
+        passThrough: [],
+        incoming: [],
+        outgoing: [],
+      }}
+      {@const nodeX = laneX(row.lane)}
+      <div class="commit-row">
+        <div
+          class="graph-rail"
+          style={`width: ${width}px;`}
+          aria-hidden="true"
+        >
+          <svg
+            class="rail-svg-top"
+            width={width}
+            height={DOT_Y}
+            viewBox={`0 0 ${width} ${DOT_Y}`}
+          >
+            {#each row.passThrough as seg (seg.lane)}
+              {@const x = laneX(seg.lane)}
+              <line
+                x1={x}
+                y1={0}
+                x2={x}
+                y2={DOT_Y}
+                stroke={seg.color}
+                stroke-width="2"
+                stroke-linecap="round"
+              />
+            {/each}
+            {#each row.incoming as seg (`in-${seg.lane}`)}
+              {@const x = laneX(seg.lane)}
+              {#if seg.lane === row.lane}
+                <line
+                  x1={x}
+                  y1={0}
+                  x2={nodeX}
+                  y2={DOT_Y}
+                  stroke={seg.color}
+                  stroke-width="2"
+                  stroke-linecap="round"
+                />
+              {:else}
+                <path
+                  d={`M ${x} 0 C ${x} ${DOT_Y * 0.55}, ${nodeX} ${DOT_Y * 0.45}, ${nodeX} ${DOT_Y}`}
+                  fill="none"
+                  stroke={seg.color}
+                  stroke-width="2"
+                  stroke-linecap="round"
+                />
+              {/if}
+            {/each}
+          </svg>
+
+          <svg
+            class="rail-svg-bottom"
+            width={width}
+            viewBox={`0 0 ${width} 36`}
+            preserveAspectRatio="none"
+          >
+            {#each row.passThrough as seg (seg.lane)}
+              {@const x = laneX(seg.lane)}
+              <line
+                x1={x}
+                y1={0}
+                x2={x}
+                y2={36}
+                stroke={seg.color}
+                stroke-width="2"
+                vector-effect="non-scaling-stroke"
+              />
+            {/each}
+            {#each row.outgoing as edge, edgeIdx (`out-${edge.toLane}-${edgeIdx}`)}
+              {@const targetX = laneX(edge.toLane)}
+              {#if edge.toLane === row.lane}
+                <line
+                  x1={nodeX}
+                  y1={0}
+                  x2={targetX}
+                  y2={36}
+                  stroke={edge.color}
+                  stroke-width="2"
+                  vector-effect="non-scaling-stroke"
+                />
+              {:else}
+                <path
+                  d={`M ${nodeX} 0 C ${nodeX} 18, ${targetX} 18, ${targetX} 36`}
+                  fill="none"
+                  stroke={edge.color}
+                  stroke-width="2"
+                  vector-effect="non-scaling-stroke"
+                />
+              {/if}
+            {/each}
+          </svg>
+
+          <span
+            class={row.isMerge ? "rail-dot rail-dot-merge" : "rail-dot"}
+            style={`left: ${nodeX}px; top: ${DOT_Y}px; background: ${row.color}; box-shadow: 0 0 0 2px var(--surface);`}
+          >
+            {#if row.isMerge}
+              <span class="rail-dot-inner"></span>
+            {/if}
+          </span>
+        </div>
+        <div class="commit-body">
+          <div class="commit-top">
+            <span class="commit-subject">{commit.subject}</span>
+            {#each commit.refs as refName (refName)}
+              <span class="ref-pill">{refName}</span>
+            {/each}
+          </div>
+          <div class="commit-meta">
+            <code>{commit.short_sha}</code>
+            <span>·</span>
+            <span>{commit.author}</span>
+            <span>·</span>
+            <span>{commit.relative_date}</span>
+          </div>
+        </div>
+      </div>
+    {/each}
+  </div>
+{/snippet}
+
+{#snippet prRowItem(pr: RepoPullRequest)}
+  <li class="item-row">
+    <div class="item-main">
+      <span class="item-title">
+        <span class={prBadgeClass(pr)}>{prStateLabel(pr)}</span>
+        <a class="gh-link" href={pr.url} target="_blank" rel="noreferrer">
+          #{pr.number} {pr.title}
+        </a>
+        {#if pr.review_decision === "APPROVED"}
+          <span class="badge badge-ok">Approved</span>
+        {:else if pr.review_decision === "CHANGES_REQUESTED"}
+          <span class="badge badge-warn">Changes</span>
+        {/if}
+      </span>
+      <span class="item-sub">
+        {pr.head_branch} → {pr.base_branch}
+        {#if pr.author}
+          · @{pr.author}
+        {/if}
+      </span>
+    </div>
+    <span class="item-right">{formatShortDate(pr.updated_at)}</span>
+  </li>
+{/snippet}
+
+{#snippet runRowItem(run: RepoWorkflowRun)}
+  <li class="item-row">
+    <div class="item-main">
+      <span class="item-title">
+        <span class={runBadgeClass(run)}>{runStatusLabel(run)}</span>
+        <a class="gh-link" href={run.url} target="_blank" rel="noreferrer">
+          {run.title}
+        </a>
+      </span>
+      <span class="item-sub">
+        {run.workflow_name} · {run.head_branch} · {run.event}
+      </span>
+    </div>
+    <span class="item-right">{formatShortDate(run.created_at)}</span>
+  </li>
+{/snippet}
 
 <section class="detail-page" aria-label={`Repository details for ${repo.name}`}>
   <div class="detail-topbar">
@@ -272,155 +538,48 @@
       <section class="panel panel-wide" aria-label="Git commit graph">
         <div class="panel-header">
           <h3>Git Graph</h3>
-          <span class="panel-meta">Recent {detail.commits.length} commits</span>
+          <div class="panel-header-actions">
+            <span class="panel-meta">Recent {detail.commits.length} commits</span>
+            {#if detail.commits.length > 0}
+              <button
+                type="button"
+                class="show-all-btn"
+                onclick={openFullHistoryModal}
+              >
+                View full history
+              </button>
+            {/if}
+          </div>
         </div>
 
         {#if detail.commits.length === 0}
           <p class="empty-note">No commits yet in this repository.</p>
         {:else}
-          <div class="commit-graph">
-            {#each detail.commits as commit, idx (commit.sha)}
-              {@const row = graphLayout.rows[idx] ?? {
-                lane: 0,
-                color: GRAPH_LANE_COLORS[0],
-                isMerge: false,
-                passThrough: [],
-                incoming: [],
-                outgoing: [],
-              }}
-              {@const nodeX = laneX(row.lane)}
-              <div class="commit-row">
-                <div
-                  class="graph-rail"
-                  style={`width: ${railWidth}px;`}
-                  aria-hidden="true"
-                >
-                  <svg
-                    class="rail-svg-top"
-                    width={railWidth}
-                    height={DOT_Y}
-                    viewBox={`0 0 ${railWidth} ${DOT_Y}`}
-                  >
-                    {#each row.passThrough as seg (seg.lane)}
-                      {@const x = laneX(seg.lane)}
-                      <line
-                        x1={x}
-                        y1={0}
-                        x2={x}
-                        y2={DOT_Y}
-                        stroke={seg.color}
-                        stroke-width="2"
-                        stroke-linecap="round"
-                      />
-                    {/each}
-                    {#each row.incoming as seg (`in-${seg.lane}`)}
-                      {@const x = laneX(seg.lane)}
-                      {#if seg.lane === row.lane}
-                        <line
-                          x1={x}
-                          y1={0}
-                          x2={nodeX}
-                          y2={DOT_Y}
-                          stroke={seg.color}
-                          stroke-width="2"
-                          stroke-linecap="round"
-                        />
-                      {:else}
-                        <path
-                          d={`M ${x} 0 C ${x} ${DOT_Y * 0.55}, ${nodeX} ${DOT_Y * 0.45}, ${nodeX} ${DOT_Y}`}
-                          fill="none"
-                          stroke={seg.color}
-                          stroke-width="2"
-                          stroke-linecap="round"
-                        />
-                      {/if}
-                    {/each}
-                  </svg>
-
-                  <svg
-                    class="rail-svg-bottom"
-                    width={railWidth}
-                    viewBox={`0 0 ${railWidth} 36`}
-                    preserveAspectRatio="none"
-                  >
-                    {#each row.passThrough as seg (seg.lane)}
-                      {@const x = laneX(seg.lane)}
-                      <line
-                        x1={x}
-                        y1={0}
-                        x2={x}
-                        y2={36}
-                        stroke={seg.color}
-                        stroke-width="2"
-                        vector-effect="non-scaling-stroke"
-                      />
-                    {/each}
-                    {#each row.outgoing as edge, edgeIdx (`out-${edge.toLane}-${edgeIdx}`)}
-                      {@const targetX = laneX(edge.toLane)}
-                      {#if edge.toLane === row.lane}
-                        <line
-                          x1={nodeX}
-                          y1={0}
-                          x2={targetX}
-                          y2={36}
-                          stroke={edge.color}
-                          stroke-width="2"
-                          vector-effect="non-scaling-stroke"
-                        />
-                      {:else}
-                        <path
-                          d={`M ${nodeX} 0 C ${nodeX} 18, ${targetX} 18, ${targetX} 36`}
-                          fill="none"
-                          stroke={edge.color}
-                          stroke-width="2"
-                          vector-effect="non-scaling-stroke"
-                        />
-                      {/if}
-                    {/each}
-                  </svg>
-
-                  <span
-                    class={row.isMerge
-                      ? "rail-dot rail-dot-merge"
-                      : "rail-dot"}
-                    style={`left: ${nodeX}px; top: ${DOT_Y}px; background: ${row.color}; box-shadow: 0 0 0 2px var(--surface);`}
-                  >
-                    {#if row.isMerge}
-                      <span class="rail-dot-inner"></span>
-                    {/if}
-                  </span>
-                </div>
-                <div class="commit-body">
-                  <div class="commit-top">
-                    <span class="commit-subject">{commit.subject}</span>
-                    {#each commit.refs as refName (refName)}
-                      <span class="ref-pill">{refName}</span>
-                    {/each}
-                  </div>
-                  <div class="commit-meta">
-                    <code>{commit.short_sha}</code>
-                    <span>·</span>
-                    <span>{commit.author}</span>
-                    <span>·</span>
-                    <span>{commit.relative_date}</span>
-                  </div>
-                </div>
-              </div>
-            {/each}
-          </div>
+          {@render commitGraphView(detail.commits, graphLayout, railWidth)}
         {/if}
       </section>
 
       <section class="panel" aria-label="Pull requests">
         <div class="panel-header">
           <h3>Pull Requests</h3>
-          <span class="panel-meta">
-            {#if loadingGithub}
-              Loading…
-            {:else}
-              {githubActivity?.pull_requests.length ?? 0}
+          <div class="panel-header-actions">
+            <span class="panel-meta">
+              {#if loadingGithub}
+                Loading…
+              {:else}
+                {githubActivity?.pull_requests.length ?? 0}
+              {/if}
+            </span>
+            {#if githubActivity && githubActivity.pull_requests.length > 0}
+              <button
+                type="button"
+                class="show-all-btn"
+                onclick={() => (activeModal = "prs")}
+              >
+                Show all ({githubActivity.pull_requests.length})
+              </button>
             {/if}
-          </span>
+          </div>
         </div>
         {#if loadingGithub && !githubActivity}
           <p class="empty-note">Fetching pull requests from GitHub…</p>
@@ -428,36 +587,14 @@
           <p class="empty-note">{githubError}</p>
         {:else if !githubActivity || githubActivity.pull_requests.length === 0}
           <p class="empty-note">No pull requests found.</p>
+        {:else if previewPullRequests.length === 0}
+          <p class="empty-note">
+            No recent open or merged PRs. Click Show all to view closed PRs.
+          </p>
         {:else}
           <ul class="item-list">
-            {#each githubActivity.pull_requests as pr (pr.number)}
-              <li class="item-row">
-                <div class="item-main">
-                  <span class="item-title">
-                    <span class={prBadgeClass(pr)}>{prStateLabel(pr)}</span>
-                    <a
-                      class="gh-link"
-                      href={pr.url}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      #{pr.number} {pr.title}
-                    </a>
-                    {#if pr.review_decision === "APPROVED"}
-                      <span class="badge badge-ok">Approved</span>
-                    {:else if pr.review_decision === "CHANGES_REQUESTED"}
-                      <span class="badge badge-warn">Changes</span>
-                    {/if}
-                  </span>
-                  <span class="item-sub">
-                    {pr.head_branch} → {pr.base_branch}
-                    {#if pr.author}
-                      · @{pr.author}
-                    {/if}
-                  </span>
-                </div>
-                <span class="item-right">{formatShortDate(pr.updated_at)}</span>
-              </li>
+            {#each previewPullRequests as pr (pr.number)}
+              {@render prRowItem(pr)}
             {/each}
           </ul>
         {/if}
@@ -466,13 +603,24 @@
       <section class="panel" aria-label="GitHub Actions">
         <div class="panel-header">
           <h3>GitHub Actions</h3>
-          <span class="panel-meta">
-            {#if loadingGithub}
-              Loading…
-            {:else}
-              {githubActivity?.workflow_runs.length ?? 0}
+          <div class="panel-header-actions">
+            <span class="panel-meta">
+              {#if loadingGithub}
+                Loading…
+              {:else}
+                {githubActivity?.workflow_runs.length ?? 0}
+              {/if}
+            </span>
+            {#if githubActivity && githubActivity.workflow_runs.length > 5}
+              <button
+                type="button"
+                class="show-all-btn"
+                onclick={() => (activeModal = "actions")}
+              >
+                Show all ({githubActivity.workflow_runs.length})
+              </button>
             {/if}
-          </span>
+          </div>
         </div>
         {#if loadingGithub && !githubActivity}
           <p class="empty-note">Fetching workflow runs from GitHub…</p>
@@ -482,26 +630,8 @@
           <p class="empty-note">No workflow runs found.</p>
         {:else}
           <ul class="item-list">
-            {#each githubActivity.workflow_runs as run (run.id)}
-              <li class="item-row">
-                <div class="item-main">
-                  <span class="item-title">
-                    <span class={runBadgeClass(run)}>{runStatusLabel(run)}</span>
-                    <a
-                      class="gh-link"
-                      href={run.url}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      {run.title}
-                    </a>
-                  </span>
-                  <span class="item-sub">
-                    {run.workflow_name} · {run.head_branch} · {run.event}
-                  </span>
-                </div>
-                <span class="item-right">{formatShortDate(run.created_at)}</span>
-              </li>
+            {#each previewWorkflowRuns as run (run.id)}
+              {@render runRowItem(run)}
             {/each}
           </ul>
         {/if}
@@ -510,13 +640,24 @@
       <section class="panel" aria-label="Local branches">
         <div class="panel-header">
           <h3>Local Branches</h3>
-          <span class="panel-meta">{localBranches.length}</span>
+          <div class="panel-header-actions">
+            <span class="panel-meta">{localBranches.length}</span>
+            {#if localBranches.length > 5}
+              <button
+                type="button"
+                class="show-all-btn"
+                onclick={() => (activeModal = "branches")}
+              >
+                Show all ({localBranches.length})
+              </button>
+            {/if}
+          </div>
         </div>
         {#if localBranches.length === 0}
           <p class="empty-note">No local branches.</p>
         {:else}
           <ul class="item-list">
-            {#each localBranches as br (br.name)}
+            {#each previewLocalBranches as br (br.name)}
               <li class="item-row">
                 <div class="item-main">
                   <span class="item-title">
@@ -540,13 +681,24 @@
       <section class="panel" aria-label="Worktrees">
         <div class="panel-header">
           <h3>Worktrees</h3>
-          <span class="panel-meta">{detail.worktrees.length}</span>
+          <div class="panel-header-actions">
+            <span class="panel-meta">{detail.worktrees.length}</span>
+            {#if detail.worktrees.length > 5}
+              <button
+                type="button"
+                class="show-all-btn"
+                onclick={() => (activeModal = "worktrees")}
+              >
+                Show all ({detail.worktrees.length})
+              </button>
+            {/if}
+          </div>
         </div>
         {#if detail.worktrees.length === 0}
           <p class="empty-note">No worktrees found.</p>
         {:else}
           <ul class="item-list">
-            {#each detail.worktrees as wt (wt.path)}
+            {#each previewWorktrees as wt (wt.path)}
               <li class="item-row">
                 <div class="item-main">
                   <span class="item-title">
@@ -587,13 +739,24 @@
       <section class="panel" aria-label="Working tree changes">
         <div class="panel-header">
           <h3>Working Tree</h3>
-          <span class="panel-meta">{detail.changed_files.length}</span>
+          <div class="panel-header-actions">
+            <span class="panel-meta">{detail.changed_files.length}</span>
+            {#if detail.changed_files.length > 5}
+              <button
+                type="button"
+                class="show-all-btn"
+                onclick={() => (activeModal = "working-tree")}
+              >
+                Show all ({detail.changed_files.length})
+              </button>
+            {/if}
+          </div>
         </div>
         {#if detail.changed_files.length === 0}
           <p class="empty-note">Working tree is clean.</p>
         {:else}
           <ul class="item-list">
-            {#each detail.changed_files as file (file.path)}
+            {#each previewChangedFiles as file (file.path)}
               <li class="item-row">
                 <div class="item-main">
                   <span class="item-title">
@@ -624,6 +787,130 @@
       {/if}
     </div>
   {/if}
+
+<LiquidGlassModal
+  open={activeModal === "commits"}
+  title="Full Git History"
+  subtitle={fullCommits ? `${fullCommits.length} commits` : undefined}
+  wide={true}
+  onClose={() => (activeModal = null)}
+>
+  {#if loadingFullHistory}
+    <p class="empty-note">Loading full commit history…</p>
+  {:else if fullHistoryError}
+    <p class="empty-note">{fullHistoryError}</p>
+  {:else if fullCommits && fullCommits.length > 0}
+    {@render commitGraphView(fullCommits, fullGraphLayout, fullRailWidth)}
+  {:else}
+    <p class="empty-note">No commits found.</p>
+  {/if}
+</LiquidGlassModal>
+
+<LiquidGlassModal
+  open={activeModal === "prs"}
+  title="All Pull Requests"
+  subtitle={`${githubActivity?.pull_requests.length ?? 0} PRs`}
+  onClose={() => (activeModal = null)}
+>
+  {#if githubActivity && githubActivity.pull_requests.length > 0}
+    <ul class="item-list">
+      {#each githubActivity.pull_requests as pr (pr.number)}
+        {@render prRowItem(pr)}
+      {/each}
+    </ul>
+  {:else}
+    <p class="empty-note">No pull requests found.</p>
+  {/if}
+</LiquidGlassModal>
+
+<LiquidGlassModal
+  open={activeModal === "actions"}
+  title="All GitHub Actions"
+  subtitle={`${githubActivity?.workflow_runs.length ?? 0} runs`}
+  onClose={() => (activeModal = null)}
+>
+  {#if githubActivity && githubActivity.workflow_runs.length > 0}
+    <ul class="item-list">
+      {#each githubActivity.workflow_runs as run (run.id)}
+        {@render runRowItem(run)}
+      {/each}
+    </ul>
+  {:else}
+    <p class="empty-note">No workflow runs found.</p>
+  {/if}
+</LiquidGlassModal>
+
+<LiquidGlassModal
+  open={activeModal === "branches"}
+  title="All Local Branches"
+  subtitle={`${localBranches.length} branches`}
+  onClose={() => (activeModal = null)}
+>
+  <ul class="item-list">
+    {#each localBranches as br (br.name)}
+      <li class="item-row">
+        <div class="item-main">
+          <span class="item-title">
+            {br.name}
+            {#if br.is_current}
+              <span class="badge badge-info">Current</span>
+            {/if}
+          </span>
+          <span class="item-sub">
+            {br.upstream ? `Tracks ${br.upstream}` : "No upstream"} ·
+            {br.last_commit_subject}
+          </span>
+        </div>
+        <span class="item-right">{br.last_commit_relative}</span>
+      </li>
+    {/each}
+  </ul>
+</LiquidGlassModal>
+
+<LiquidGlassModal
+  open={activeModal === "worktrees"}
+  title="All Worktrees"
+  subtitle={`${detail?.worktrees.length ?? 0} worktrees`}
+  onClose={() => (activeModal = null)}
+>
+  {#if detail}
+    <ul class="item-list">
+      {#each detail.worktrees as wt (wt.path)}
+        <li class="item-row">
+          <div class="item-main">
+            <span class="item-title">
+              {wt.branch ?? (wt.is_detached ? "Detached HEAD" : "Bare")}
+              <code>{wt.head}</code>
+            </span>
+            <span class="item-sub" title={wt.path}>{wt.path}</span>
+          </div>
+        </li>
+      {/each}
+    </ul>
+  {/if}
+</LiquidGlassModal>
+
+<LiquidGlassModal
+  open={activeModal === "working-tree"}
+  title="Working Tree Changes"
+  subtitle={`${detail?.changed_files.length ?? 0} files`}
+  onClose={() => (activeModal = null)}
+>
+  {#if detail}
+    <ul class="item-list">
+      {#each detail.changed_files as file (file.path)}
+        <li class="item-row">
+          <div class="item-main">
+            <span class="item-title">
+              <span class="badge badge-warn">{file.code}</span>
+              {file.path}
+            </span>
+          </div>
+        </li>
+      {/each}
+    </ul>
+  {/if}
+</LiquidGlassModal>
 </section>
 
 <style>
@@ -1023,6 +1310,55 @@
   .gh-link:hover {
     color: var(--accent);
     text-decoration: underline;
+  }
+
+  .panel-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+  }
+
+  .show-all-btn {
+    border: 1px solid var(--border);
+    background: var(--pill-bg);
+    color: var(--accent);
+    border-radius: 999px;
+    padding: 0.22rem 0.65rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 120ms ease;
+  }
+
+  .show-all-btn:hover {
+    background: var(--accent-soft);
+  }
+
+  .graph-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-bottom: 0.75rem;
+  }
+
+  .legend-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.16rem 0.55rem;
+    border-radius: 999px;
+    background: var(--pill-bg);
+    border: 1px solid var(--border);
+    font-size: 0.73rem;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .legend-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    flex-shrink: 0;
   }
 
   .store-pill {

@@ -15,7 +15,7 @@ use daemon::SyncSummary;
 use github::{CloneRepoResponse, ListRemoteReposResponse, RepoGithubActivity};
 use open::OpenFolderResponse;
 use prefs::{load_prefs_from_path, CommandError, Prefs, SetRootPathResponse};
-use repo_detail::RepoDetail;
+use repo_detail::{CommitNode, RepoDetail};
 use scanner::ScanLibraryResponse;
 use status::GetStatusResponse;
 use std::sync::Arc;
@@ -287,6 +287,26 @@ async fn get_repo_detail(app: tauri::AppHandle, path: String) -> Result<RepoDeta
     .map_err(|err| CommandError::new("detail_failed", format!("Repo detail task failed: {err}")))?
 }
 
+/// Loads extended commit history for the full-history modal.
+#[tauri::command]
+async fn get_repo_commit_history(
+    app: tauri::AppHandle,
+    path: String,
+    limit: Option<usize>,
+) -> Result<Vec<CommitNode>, CommandError> {
+    let prefs_path = prefs_file_path(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        repo_detail::get_repo_commit_history_from_prefs(&prefs_path, &path, limit)
+    })
+    .await
+    .map_err(|err| {
+        CommandError::new(
+            "history_failed",
+            format!("Commit history task failed: {err}"),
+        )
+    })?
+}
+
 /// Fetches GitHub Pull Requests and Actions workflow runs for a repository via `gh`.
 #[tauri::command]
 async fn get_repo_github_activity(
@@ -517,6 +537,7 @@ pub fn run() {
             scan_library,
             get_status,
             get_repo_detail,
+            get_repo_commit_history,
             get_repo_github_activity,
             open_in_file_manager,
             open_in_editor,
