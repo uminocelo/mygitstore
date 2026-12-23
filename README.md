@@ -34,7 +34,7 @@ MyGitStore is a fast, native macOS desktop app built with **Tauri 2**, **Svelte 
 ## Download & Install
 
 ### Option 1: Download `.dmg` (macOS)
-1. Download the latest `MyGitStore_*.dmg` from the [**GitHub Releases**](https://github.com/uminocelo/myplaystore/releases/latest) page (or from the [project website](https://uminocelo.github.io/myplaystore/)).
+1. Download the latest `MyGitStore_*.dmg` from the [**GitHub Releases**](https://github.com/uminocelo/mygitstore/releases/latest) page (or from the [project website](https://uminocelo.github.io/mygitstore/)).
 2. Open the `.dmg` and drag **MyGitStore.app** into **Applications**.
 3. If macOS Gatekeeper warns on first launch for an unsigned build, right-click **MyGitStore.app** → **Open**, or run:
    ```bash
@@ -44,8 +44,8 @@ MyGitStore is a fast, native macOS desktop app built with **Tauri 2**, **Svelte 
 ### Option 2: Build from Source
 
 ```bash
-git clone https://github.com/uminocelo/myplaystore.git
-cd myplaystore
+git clone https://github.com/uminocelo/mygitstore.git
+cd mygitstore
 npm install
 npm run tauri build -- --bundles dmg,app
 ```
