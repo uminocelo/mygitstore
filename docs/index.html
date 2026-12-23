@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MyGitStore — Local Git Repository Store for macOS</title>
+    <meta
+      name="description"
+      content="Manage all your local Git repositories like an App Store. Multi-workspace profiles, colored Git Graph, Pull Requests, GitHub Actions, background sync, and one-click clone."
+    />
+    <link rel="icon" type="image/svg+xml" href="./logo.svg" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="container">
+      <nav class="nav">
+        <a class="brand" href="#">
+          <img src="./logo.svg" alt="MyGitStore logo" />
+          <span>MyGitStore</span>
+        </a>
+        <div class="nav-links">
+          <a href="#features">Features</a>
+          <a href="#requirements">Requirements</a>
+          <a href="#install">Install</a>
+          <a
+            href="https://github.com/uminocelo/myplaystore"
+            target="_blank"
+            rel="noreferrer"
+          >
+            GitHub
+          </a>
+        </div>
+      </nav>
+
+      <header class="hero">
+        <img class="hero-logo" src="./logo.svg" alt="MyGitStore icon" />
+        <div class="pill-tag">macOS · Tauri 2 · Svelte 5 · Rust</div>
+        <h1>Your local Git repositories,<br />organized like an App Store.</h1>
+        <p class="hero-sub">
+          MyGitStore turns your local code folders into a fast, visual store
+          shelf — with live branch status, a colored multi-lane Git Graph,
+          GitHub PRs &amp; Actions, background sync, and one-click cloning.
+        </p>
+        <div class="cta-row">
+          <a
+            class="btn btn-primary"
+            href="https://github.com/uminocelo/myplaystore/releases/latest"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Download .dmg for macOS
+          </a>
+          <a
+            class="btn btn-secondary"
+            href="https://github.com/uminocelo/myplaystore"
+            target="_blank"
+            rel="noreferrer"
+          >
+            View Source on GitHub
+          </a>
+        </div>
+        <p class="hero-note">
+          Apple Silicon &amp; Intel · Free &amp; Open Source · Zero Telemetry
+        </p>
+
+        <div class="app-preview" aria-label="MyGitStore app preview with sample repositories">
+          <div class="window-chrome">
+            <div class="traffic-lights" aria-hidden="true">
+              <span class="dot dot-red"></span>
+              <span class="dot dot-yellow"></span>
+              <span class="dot dot-green"></span>
+            </div>
+            <span class="window-title">MyGitStore — acme-org</span>
+            <span class="window-spacer"></span>
+          </div>
+
+          <div class="window-body">
+            <aside class="mock-sidebar">
+              <div class="mock-brand">
+                <img src="./logo.svg" alt="" />
+                <div>
+                  <strong>MyGitStore</strong>
+                  <span>Local Git Store</span>
+                </div>
+              </div>
+
+              <div class="mock-section-label">Workspaces</div>
+              <div class="mock-ws active">
+                <span class="ws-dot"></span>
+                <span>acme-org</span>
+              </div>
+              <div class="mock-ws">
+                <span class="ws-dot ws-dot-muted"></span>
+                <span>personal</span>
+              </div>
+
+              <div class="mock-section-label">Shelf</div>
+              <div class="mock-nav active">All Repos <span class="mock-count">12</span></div>
+              <div class="mock-nav">Updates <span class="mock-count">3</span></div>
+              <div class="mock-nav">Dirty <span class="mock-count">2</span></div>
+              <div class="mock-nav">GitHub Catalog</div>
+            </aside>
+
+            <div class="mock-main">
+              <div class="mock-toolbar">
+                <div class="mock-search">Search repositories…</div>
+                <div class="mock-btn-pill">Fetch All</div>
+                <div class="mock-btn-pill mock-btn-accent">Pull Updates (3)</div>
+              </div>
+
+              <div class="mock-grid">
+                <div class="mock-card">
+                  <div class="mock-card-top">
+                    <div class="mock-app-icon icon-blue">A</div>
+                    <div class="mock-card-title">
+                      <strong>acme-api</strong>
+                      <span>main · 2 behind</span>
+                    </div>
+                    <span class="mock-pill mock-pill-blue">Update</span>
+                  </div>
+                  <div class="mock-card-meta">
+                    <span class="mock-badge badge-update">2 behind</span>
+                    <span class="mock-badge badge-clean">Clean</span>
+                  </div>
+                </div>
+
+                <div class="mock-card">
+                  <div class="mock-card-top">
+                    <div class="mock-app-icon icon-green">D</div>
+                    <div class="mock-card-title">
+                      <strong>design-tokens</strong>
+                      <span>main · synced</span>
+                    </div>
+                    <span class="mock-pill">Open</span>
+                  </div>
+                  <div class="mock-card-meta">
+                    <span class="mock-badge badge-ok">Up to date</span>
+                  </div>
+                </div>
+
+                <div class="mock-card">
+                  <div class="mock-card-top">
+                    <div class="mock-app-icon icon-orange">M</div>
+                    <div class="mock-card-title">
+                      <strong>mobile-sdk</strong>
+                      <span>feat/auth · 1 ahead</span>
+                    </div>
+                    <span class="mock-pill">Open</span>
+                  </div>
+                  <div class="mock-card-meta">
+                    <span class="mock-badge badge-warn">Dirty (4)</span>
+                    <span class="mock-badge badge-clean">1 ahead</span>
+                  </div>
+                </div>
+
+                <div class="mock-card">
+                  <div class="mock-card-top">
+                    <div class="mock-app-icon icon-purple">C</div>
+                    <div class="mock-card-title">
+                      <strong>cloud-worker</strong>
+                      <span>develop · 5 behind</span>
+                    </div>
+                    <span class="mock-pill mock-pill-blue">Update</span>
+                  </div>
+                  <div class="mock-card-meta">
+                    <span class="mock-badge badge-update">5 behind</span>
+                    <span class="mock-badge badge-clean">Clean</span>
+                  </div>
+                </div>
+
+                <div class="mock-card">
+                  <div class="mock-card-top">
+                    <div class="mock-app-icon icon-teal">P</div>
+                    <div class="mock-card-title">
+                      <strong>portal-web</strong>
+                      <span>main · synced</span>
+                    </div>
+                    <span class="mock-pill">Open</span>
+                  </div>
+                  <div class="mock-card-meta">
+                    <span class="mock-badge badge-ok">Up to date</span>
+                  </div>
+                </div>
+
+                <div class="mock-card">
+                  <div class="mock-card-top">
+                    <div class="mock-app-icon icon-pink">I</div>
+                    <div class="mock-card-title">
+                      <strong>infra-modules</strong>
+                      <span>staging · 1 behind</span>
+                    </div>
+                    <span class="mock-pill mock-pill-blue">Update</span>
+                  </div>
+                  <div class="mock-card-meta">
+                    <span class="mock-badge badge-update">1 behind</span>
+                    <span class="mock-badge badge-warn">Dirty (1)</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <section id="features">
+        <h2 class="section-title">Built for developers with many repos</h2>
+        <p class="section-sub">
+          Everything you need to keep personal and organization workspaces in
+          sync without juggling dozens of terminal tabs.
+        </p>
+        <div class="grid">
+          <article class="card">
+            <h3>App Store Shelf &amp; Bulk Sync</h3>
+            <p>
+              Scan any folder into clean repo cards with live dirty, ahead, and
+              behind counters. Fetch, pull, or push individually or in bulk.
+            </p>
+          </article>
+          <article class="card">
+            <h3>Multi-Workspace Profiles</h3>
+            <p>
+              Switch effortlessly between personal and organization directories,
+              or import sibling folders automatically as separate workspaces.
+            </p>
+          </article>
+          <article class="card">
+            <h3>Colored Git Graph &amp; Full History</h3>
+            <p>
+              Inspect branch lanes, merge curves, and branch color legends at a
+              glance, or open the Liquid Glass modal for full commit history.
+            </p>
+          </article>
+          <article class="card">
+            <h3>Pull Requests &amp; GitHub Actions</h3>
+            <p>
+              See recent open and merged PRs alongside workflow run statuses on
+              every repository page, with one-click links to GitHub.
+            </p>
+          </article>
+          <article class="card">
+            <h3>Remote GitHub Catalog</h3>
+            <p>
+              Browse repos across multiple GitHub accounts that aren't cloned
+              locally yet and clone them straight into your workspace.
+            </p>
+          </article>
+          <article class="card">
+            <h3>Background Daemon &amp; Tray</h3>
+            <p>
+              Keep repos fresh with periodic background fetches, menu bar tray
+              mode, macOS LaunchAgent support, and custom editor/terminal
+              launchers.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section id="requirements">
+        <h2 class="section-title">System Requirements</h2>
+        <p class="section-sub">
+          Lightweight native binary powered by macOS WebKit and Rust.
+        </p>
+        <div class="req-grid">
+          <div class="card">
+            <span class="req-badge">Required</span>
+            <h3>macOS 11+</h3>
+            <p>Big Sur or newer on Apple Silicon (M1–M4) or Intel Macs.</p>
+          </div>
+          <div class="card">
+            <span class="req-badge">Required</span>
+            <h3>Git CLI</h3>
+            <p>
+              <code>git</code> installed and accessible on your
+              <code>PATH</code> (Xcode Command Line Tools or Homebrew).
+            </p>
+          </div>
+          <div class="card">
+            <span class="req-badge req-optional">Optional</span>
+            <h3>GitHub CLI (<code>gh</code>)</h3>
+            <p>
+              Required only for Pull Requests, GitHub Actions, and the Remote
+              GitHub Catalog (<code>brew install gh &amp;&amp; gh auth login</code>).
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="install">
+        <h2 class="section-title">Install or Build from Source</h2>
+        <p class="section-sub">
+          Download the <code>.dmg</code> from GitHub Releases and drag
+          <strong>MyGitStore.app</strong> to Applications, or build locally:
+        </p>
+        <pre><code>git clone https://github.com/uminocelo/myplaystore.git
+cd myplaystore
+npm install
+npm run tauri build -- --bundles dmg,app</code></pre>
+        <p class="hero-note">
+          If macOS Gatekeeper blocks an unsigned local build, run
+          <code>xattr -cr /Applications/MyGitStore.app</code> or right-click →
+          Open.
+        </p>
+      </section>
+
+      <footer>
+        <p>
+          MyGitStore · Built with Tauri 2, Svelte 5 &amp; Rust ·
+          <a
+            href="https://github.com/uminocelo/myplaystore"
+            target="_blank"
+            rel="noreferrer"
+          >
+            github.com/uminocelo/myplaystore
+          </a>
+        </p>
+      </footer>
+    </div>
+  </body>
+</html>
