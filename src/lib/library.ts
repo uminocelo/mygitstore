@@ -195,6 +195,13 @@ export async function getRepoDetail(path: string): Promise<RepoDetail> {
   return invoke<RepoDetail>("get_repo_detail", { path });
 }
 
+export async function getRepoCommitHistory(
+  path: string,
+  limit?: number,
+): Promise<CommitNode[]> {
+  return invoke<CommitNode[]>("get_repo_commit_history", { path, limit });
+}
+
 export async function getRepoGithubActivity(
   path: string,
 ): Promise<RepoGithubActivity> {
