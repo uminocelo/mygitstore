@@ -10,6 +10,7 @@
   import {
     cloneRemoteRepo,
     getRepoDetail,
+    getRepoGithubActivity,
     getStatus,
     listRemoteRepos,
     openInEditor,
@@ -25,6 +26,7 @@
     type RemoteRepo,
     type RepoCard,
     type RepoDetail,
+    type RepoGithubActivity,
     type RepoStatus,
   } from "./lib/library";
   import {
@@ -58,6 +60,9 @@
   let selectedRepo = $state<RepoCard | null>(null);
   let repoDetail = $state<RepoDetail | null>(null);
   let loadingDetail = $state(false);
+  let repoGithub = $state<RepoGithubActivity | null>(null);
+  let loadingGithub = $state(false);
+  let githubError = $state<string | null>(null);
   let remoteViewOpen = $state(false);
   let remoteOwner = $state("");
   let remoteRepos = $state<RemoteRepo[]>([]);
@@ -90,6 +95,8 @@
     bulkRun = null;
     selectedRepo = null;
     repoDetail = null;
+    repoGithub = null;
+    githubError = null;
     remoteViewOpen = false;
     remoteRepos = [];
     remoteError = null;
@@ -136,17 +143,42 @@
     }
   }
 
+  async function loadRepoGithub(repoPath: string) {
+    loadingGithub = true;
+    githubError = null;
+    try {
+      const activity = await getRepoGithubActivity(repoPath);
+      if (selectedRepo?.path !== repoPath) return;
+      repoGithub = activity;
+    } catch (err) {
+      if (selectedRepo?.path !== repoPath) return;
+      githubError = parseCommandError(err).message;
+    } finally {
+      if (selectedRepo?.path === repoPath) {
+        loadingGithub = false;
+      }
+    }
+  }
+
   async function openRepoDetail(repo: RepoCard) {
     selectedRepo = repo;
     repoDetail = null;
+    repoGithub = null;
+    githubError = null;
     loadingDetail = true;
     errorMessage = null;
+    void loadRepoGithub(repo.path);
     try {
-      repoDetail = await getRepoDetail(repo.path);
+      const detail = await getRepoDetail(repo.path);
+      if (selectedRepo?.path !== repo.path) return;
+      repoDetail = detail;
     } catch (err) {
+      if (selectedRepo?.path !== repo.path) return;
       errorMessage = parseCommandError(err).message;
     } finally {
-      loadingDetail = false;
+      if (selectedRepo?.path === repo.path) {
+        loadingDetail = false;
+      }
     }
   }
 
@@ -780,10 +812,15 @@
         repo={selectedRepo}
         detail={repoDetail}
         loading={loadingDetail}
+        githubActivity={repoGithub}
+        {loadingGithub}
+        {githubError}
         action={actions[selectedRepo.path] ?? null}
         onBack={() => {
           selectedRepo = null;
           repoDetail = null;
+          repoGithub = null;
+          githubError = null;
         }}
         onRefresh={() => selectedRepo && openRepoDetail(selectedRepo)}
         onAction={handleAction}
