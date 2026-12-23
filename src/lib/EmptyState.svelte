@@ -1,47 +1,54 @@
 <script lang="ts">
+  import MyGitStoreLogo from "./MyGitStoreLogo.svelte";
+
   interface Props {
     onChooseFolder?: () => void;
+    onImportParent?: () => void;
     busy?: boolean;
     statusMessage?: string | null;
   }
 
-  let { onChooseFolder, busy = false, statusMessage = null }: Props = $props();
+  let {
+    onChooseFolder,
+    onImportParent,
+    busy = false,
+    statusMessage = null,
+  }: Props = $props();
 </script>
 
 <section class="empty-state" aria-labelledby="onboarding-title">
   <div class="store-emblem" aria-hidden="true">
-    <svg
-      width="36"
-      height="36"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.8"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-    >
-      <path
-        d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"
-      />
-    </svg>
+    <MyGitStoreLogo size={72} />
   </div>
 
-  <p class="eyebrow">Welcome to MyPlaystore</p>
+  <p class="eyebrow">Welcome to MyGitStore</p>
   <h2 id="onboarding-title">Choose your library folder</h2>
   <p class="subtitle">
-    Point MyPlaystore to the directory where your local git repositories live
+    Point MyGitStore to the directory where your local git repositories live
     (such as <code>Documents/Github</code>) to browse, check updates, and sync
     them from one App Store–style shelf.
   </p>
 
-  <button
-    type="button"
-    class="primary-pill"
-    disabled={busy}
-    onclick={onChooseFolder}
-  >
-    {busy ? "Choosing folder…" : "Choose folder"}
-  </button>
+  <div class="cta-row">
+    <button
+      type="button"
+      class="primary-pill"
+      disabled={busy}
+      onclick={onChooseFolder}
+    >
+      {busy ? "Choosing folder…" : "Choose folder"}
+    </button>
+    {#if onImportParent}
+      <button
+        type="button"
+        class="secondary-pill"
+        disabled={busy}
+        onclick={onImportParent}
+      >
+        Import subfolders as profiles
+      </button>
+    {/if}
+  </div>
 
   {#if statusMessage}
     <p class="status-note" role="status">{statusMessage}</p>
@@ -64,12 +71,8 @@
     width: 72px;
     height: 72px;
     margin: 0 auto 1.35rem;
-    border-radius: 18px;
     display: grid;
     place-items: center;
-    background: linear-gradient(135deg, #0a84ff, #5e5ce6);
-    color: #ffffff;
-    box-shadow: 0 10px 24px rgba(10, 132, 255, 0.28);
   }
 
   .eyebrow {
@@ -103,6 +106,13 @@
     background: var(--pill-bg);
   }
 
+  .cta-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.65rem;
+  }
+
   .primary-pill {
     appearance: none;
     border: none;
@@ -121,9 +131,26 @@
     transform: translateY(-1px);
   }
 
-  .primary-pill:disabled {
+  .primary-pill:disabled,
+  .secondary-pill:disabled {
     opacity: 0.6;
     cursor: default;
+  }
+
+  .secondary-pill {
+    appearance: none;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 0.72rem 1.3rem;
+    font-size: 0.92rem;
+    font-weight: 600;
+    cursor: pointer;
+    background: var(--pill-bg);
+    color: var(--text);
+  }
+
+  .secondary-pill:hover:not(:disabled) {
+    background: var(--pill-hover);
   }
 
   .status-note {

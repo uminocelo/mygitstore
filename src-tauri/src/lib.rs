@@ -1,19 +1,28 @@
 pub mod actions;
 pub mod bulk;
+pub mod daemon;
 pub mod git;
+pub mod github;
 pub mod open;
 pub mod prefs;
+pub mod repo_detail;
 pub mod scanner;
 pub mod status;
 
 use actions::{ActionKind, ActionTracker, RunActionResponse};
 use bulk::{BulkTracker, RunBulkResponse, DEFAULT_BULK_CONCURRENCY};
+use daemon::SyncSummary;
+use github::{CloneRepoResponse, ListRemoteReposResponse};
 use open::OpenFolderResponse;
-use prefs::{CommandError, Prefs, SetRootPathResponse};
+use prefs::{load_prefs_from_path, CommandError, Prefs, SetRootPathResponse};
+use repo_detail::RepoDetail;
 use scanner::ScanLibraryResponse;
 use status::GetStatusResponse;
 use std::sync::Arc;
-use tauri::{Emitter, Manager};
+use std::time::{Duration, Instant};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{Emitter, Manager, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
 fn prefs_file_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, CommandError> {
@@ -34,6 +43,38 @@ fn get_prefs(app: tauri::AppHandle) -> Result<Prefs, CommandError> {
     Ok(prefs)
 }
 
+async fn pick_folder_from_dialog(
+    app: &tauri::AppHandle,
+    title: &str,
+) -> Result<String, CommandError> {
+    let app_handle = app.clone();
+    let title = title.to_string();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app_handle
+            .dialog()
+            .file()
+            .set_title(&title)
+            .blocking_pick_folder()
+    })
+    .await
+    .map_err(|err| CommandError::new("dialog_failed", format!("Folder picker failed: {err}")))?;
+
+    match picked {
+        Some(file_path) => Ok(file_path
+            .into_path()
+            .map_err(|err| {
+                CommandError::validation_failed(
+                    format!("Invalid folder path selected: {err}"),
+                    "path",
+                    "Selected path is not a valid filesystem path.",
+                )
+            })?
+            .to_string_lossy()
+            .into_owned()),
+        None => Err(CommandError::cancelled("Folder selection was cancelled.")),
+    }
+}
+
 /// Sets the active library root via an explicit absolute path or the OS folder picker (`pick: true`).
 #[tauri::command]
 async fn set_root_path(
@@ -44,31 +85,7 @@ async fn set_root_path(
     let prefs_path = prefs_file_path(&app)?;
 
     let chosen_path = if pick == Some(true) {
-        let picked = tauri::async_runtime::spawn_blocking(move || {
-            app.dialog()
-                .file()
-                .set_title("Choose your library folder")
-                .blocking_pick_folder()
-        })
-        .await
-        .map_err(|err| {
-            CommandError::new("dialog_failed", format!("Folder picker failed: {err}"))
-        })?;
-
-        match picked {
-            Some(file_path) => file_path
-                .into_path()
-                .map_err(|err| {
-                    CommandError::validation_failed(
-                        format!("Invalid folder path selected: {err}"),
-                        "path",
-                        "Selected path is not a valid filesystem path.",
-                    )
-                })?
-                .to_string_lossy()
-                .into_owned(),
-            None => return Err(CommandError::cancelled("Folder selection was cancelled.")),
-        }
+        pick_folder_from_dialog(&app, "Choose your library folder").await?
     } else if let Some(raw) = path {
         raw
     } else {
@@ -82,8 +99,161 @@ async fn set_root_path(
     prefs::save_root_path_to_file(&prefs_path, &chosen_path)
 }
 
-/// Scans immediate child directories of the configured (or provided) root for git repositories.
+/// Adds a new workspace profile (via picker or explicit path) and switches to it.
 #[tauri::command]
+async fn add_workspace(
+    app: tauri::AppHandle,
+    path: Option<String>,
+    pick: Option<bool>,
+    name: Option<String>,
+) -> Result<Prefs, CommandError> {
+    let prefs_path = prefs_file_path(&app)?;
+    let chosen_path = if pick == Some(true) {
+        pick_folder_from_dialog(&app, "Add workspace folder").await?
+    } else if let Some(raw) = path {
+        raw
+    } else {
+        return Err(CommandError::validation_failed(
+            "Provide either a folder path or pick: true.",
+            "path",
+            "Missing folder path.",
+        ));
+    };
+
+    prefs::add_workspace_to_file(&prefs_path, &chosen_path, name.as_deref())
+}
+
+/// Imports immediate subdirectories of a parent folder (e.g. Documents/Github) as workspace profiles.
+#[tauri::command]
+async fn import_parent_workspaces(
+    app: tauri::AppHandle,
+    path: Option<String>,
+    pick: Option<bool>,
+) -> Result<Prefs, CommandError> {
+    let prefs_path = prefs_file_path(&app)?;
+    let chosen_path = if pick == Some(true) {
+        pick_folder_from_dialog(&app, "Choose parent folder containing workspaces").await?
+    } else if let Some(raw) = path {
+        raw
+    } else {
+        return Err(CommandError::validation_failed(
+            "Provide either a parent folder path or pick: true.",
+            "path",
+            "Missing parent folder path.",
+        ));
+    };
+
+    prefs::import_parent_workspaces_to_file(&prefs_path, &chosen_path)
+}
+
+/// Switches the active workspace profile.
+#[tauri::command]
+fn switch_workspace(app: tauri::AppHandle, id: String) -> Result<Prefs, CommandError> {
+    let prefs_path = prefs_file_path(&app)?;
+    prefs::switch_workspace_in_file(&prefs_path, &id)
+}
+
+/// Removes a workspace profile by id.
+#[tauri::command]
+fn remove_workspace(app: tauri::AppHandle, id: String) -> Result<Prefs, CommandError> {
+    let prefs_path = prefs_file_path(&app)?;
+    prefs::remove_workspace_from_file(&prefs_path, &id)
+}
+
+/// Updates preferred editor and terminal in persisted preferences.
+#[tauri::command(rename_all = "snake_case")]
+fn update_tool_prefs(
+    app: tauri::AppHandle,
+    preferred_editor: Option<String>,
+    preferred_terminal: Option<String>,
+) -> Result<Prefs, CommandError> {
+    let prefs_path = prefs_file_path(&app)?;
+    prefs::update_tool_prefs_in_file(&prefs_path, preferred_editor, preferred_terminal)
+}
+
+/// Updates background daemon & auto-sync preferences and configures the macOS LaunchAgent.
+#[tauri::command(rename_all = "snake_case")]
+fn update_daemon_prefs(
+    app: tauri::AppHandle,
+    auto_sync_enabled: bool,
+    auto_sync_interval_mins: u64,
+    keep_in_tray: bool,
+    launch_agent_enabled: bool,
+) -> Result<Prefs, CommandError> {
+    let prefs_path = prefs_file_path(&app)?;
+    daemon::configure_launch_agent(launch_agent_enabled, auto_sync_interval_mins)?;
+    prefs::update_daemon_prefs_in_file(
+        &prefs_path,
+        auto_sync_enabled,
+        auto_sync_interval_mins,
+        keep_in_tray,
+        launch_agent_enabled,
+    )
+}
+
+/// Updates the configured GitHub accounts/orgs in persisted preferences.
+#[tauri::command]
+fn update_github_accounts(
+    app: tauri::AppHandle,
+    accounts: Vec<String>,
+) -> Result<Prefs, CommandError> {
+    let prefs_path = prefs_file_path(&app)?;
+    prefs::update_github_accounts_in_file(&prefs_path, accounts)
+}
+
+/// Triggers an immediate background fetch across all configured workspaces.
+#[tauri::command]
+async fn sync_now(
+    app: tauri::AppHandle,
+    action_tracker: tauri::State<'_, Arc<ActionTracker>>,
+    bulk_tracker: tauri::State<'_, Arc<BulkTracker>>,
+) -> Result<SyncSummary, CommandError> {
+    let prefs_path = prefs_file_path(&app)?;
+    let action_tracker = Arc::clone(action_tracker.inner());
+    let bulk_tracker = Arc::clone(bulk_tracker.inner());
+    let app_handle = app.clone();
+
+    let summary = tauri::async_runtime::spawn_blocking(move || {
+        daemon::sync_all_workspaces(&prefs_path, &action_tracker, &bulk_tracker)
+    })
+    .await
+    .map_err(|err| CommandError::new("sync_failed", format!("Sync task failed: {err}")))??;
+
+    let _ = app_handle.emit("daemon://synced", summary.clone());
+    Ok(summary)
+}
+
+/// Lists ephemeral GitHub repositories for the active workspace owner via `gh`.
+#[tauri::command]
+async fn list_remote_repos(
+    app: tauri::AppHandle,
+    owner: Option<String>,
+) -> Result<ListRemoteReposResponse, CommandError> {
+    let prefs_path = prefs_file_path(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        github::list_remote_repos_from_prefs(&prefs_path, owner.as_deref())
+    })
+    .await
+    .map_err(|err| CommandError::new("gh_failed", format!("GitHub list task failed: {err}")))?
+}
+
+/// Clones a GitHub repository into the active workspace root.
+#[tauri::command(rename_all = "snake_case")]
+async fn clone_remote_repo(
+    app: tauri::AppHandle,
+    clone_url: String,
+    name: String,
+) -> Result<CloneRepoResponse, CommandError> {
+    let prefs_path = prefs_file_path(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        github::clone_remote_repo_from_prefs(&prefs_path, &clone_url, &name)
+    })
+    .await
+    .map_err(|err| CommandError::new("git_failed", format!("Clone task failed: {err}")))?
+}
+
+/// Scans immediate child directories of the configured (or provided) root for git repositories.
+#[tauri::command(rename_all = "snake_case")]
 fn scan_library(
     app: tauri::AppHandle,
     root_path: Option<String>,
@@ -104,6 +274,17 @@ async fn get_status(
     })
     .await
     .map_err(|err| CommandError::new("status_failed", format!("Status task failed: {err}")))?
+}
+
+/// Loads detailed repository info (remotes, branches, commit graph, worktrees, changed files).
+#[tauri::command]
+async fn get_repo_detail(app: tauri::AppHandle, path: String) -> Result<RepoDetail, CommandError> {
+    let prefs_path = prefs_file_path(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        repo_detail::get_repo_detail_from_prefs(&prefs_path, &path)
+    })
+    .await
+    .map_err(|err| CommandError::new("detail_failed", format!("Repo detail task failed: {err}")))?
 }
 
 /// Reveals a repository folder in the OS file manager.
@@ -203,15 +384,120 @@ async fn run_bulk(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let action_tracker = Arc::new(ActionTracker::default());
+    let bulk_tracker = Arc::new(BulkTracker::default());
+
     tauri::Builder::default()
-        .manage(Arc::new(ActionTracker::default()))
-        .manage(Arc::new(BulkTracker::default()))
+        .manage(Arc::clone(&action_tracker))
+        .manage(Arc::clone(&bulk_tracker))
         .plugin(tauri_plugin_dialog::init())
+        .setup(move |app| {
+            let show_item =
+                MenuItem::with_id(app, "tray_open", "Open MyGitStore", true, None::<&str>)?;
+            let sync_item = MenuItem::with_id(
+                app,
+                "tray_sync",
+                "Sync All Workspaces Now",
+                true,
+                None::<&str>,
+            )?;
+            let quit_item = MenuItem::with_id(app, "tray_quit", "Quit", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&show_item, &sync_item, &quit_item])?;
+
+            let mut tray_builder = TrayIconBuilder::new()
+                .menu(&menu)
+                .tooltip("MyGitStore — Local Git Store");
+            if let Some(icon) = app.default_window_icon() {
+                tray_builder = tray_builder.icon(icon.clone());
+            }
+
+            let tray_action_tracker = Arc::clone(&action_tracker);
+            let tray_bulk_tracker = Arc::clone(&bulk_tracker);
+            tray_builder
+                .on_menu_event(move |app, event| match event.id.as_ref() {
+                    "tray_open" => {
+                        if let Some(win) = app.get_webview_window("main") {
+                            let _ = win.show();
+                            let _ = win.set_focus();
+                        }
+                    }
+                    "tray_sync" => {
+                        let app_handle = app.clone();
+                        let act = Arc::clone(&tray_action_tracker);
+                        let bulk = Arc::clone(&tray_bulk_tracker);
+                        tauri::async_runtime::spawn_blocking(move || {
+                            if let Ok(prefs_path) = prefs_file_path(&app_handle) {
+                                if let Ok(summary) =
+                                    daemon::sync_all_workspaces(&prefs_path, &act, &bulk)
+                                {
+                                    let _ = app_handle.emit("daemon://synced", summary);
+                                }
+                            }
+                        });
+                    }
+                    "tray_quit" => {
+                        app.exit(0);
+                    }
+                    _ => {}
+                })
+                .build(app)?;
+
+            let loop_app = app.handle().clone();
+            let loop_action = Arc::clone(&action_tracker);
+            let loop_bulk = Arc::clone(&bulk_tracker);
+            std::thread::spawn(move || {
+                let mut last_run = Instant::now();
+                loop {
+                    std::thread::sleep(Duration::from_secs(60));
+                    let Ok(prefs_path) = prefs_file_path(&loop_app) else {
+                        continue;
+                    };
+                    let (prefs, _) = load_prefs_from_path(&prefs_path);
+                    if !prefs.auto_sync_enabled {
+                        continue;
+                    }
+                    let interval = Duration::from_secs(prefs.auto_sync_interval_mins.max(1) * 60);
+                    if last_run.elapsed() < interval {
+                        continue;
+                    }
+                    last_run = Instant::now();
+                    if let Ok(summary) =
+                        daemon::sync_all_workspaces(&prefs_path, &loop_action, &loop_bulk)
+                    {
+                        let _ = loop_app.emit("daemon://synced", summary);
+                    }
+                }
+            });
+
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if let Ok(prefs_path) = prefs_file_path(window.app_handle()) {
+                    let (prefs, _) = load_prefs_from_path(&prefs_path);
+                    if prefs.keep_in_tray {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    }
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             get_prefs,
             set_root_path,
+            add_workspace,
+            import_parent_workspaces,
+            switch_workspace,
+            remove_workspace,
+            update_tool_prefs,
+            update_daemon_prefs,
+            update_github_accounts,
+            sync_now,
+            list_remote_repos,
+            clone_remote_repo,
             scan_library,
             get_status,
+            get_repo_detail,
             open_in_file_manager,
             open_in_editor,
             open_in_terminal,

@@ -54,6 +54,77 @@ export interface ActionProgressPayload {
   job: ActionJob;
 }
 
+export interface RemoteInfo {
+  name: string;
+  fetch_url: string;
+  push_url: string;
+}
+
+export interface BranchInfo {
+  name: string;
+  is_current: boolean;
+  is_remote: boolean;
+  upstream: string | null;
+  last_commit_sha: string;
+  last_commit_subject: string;
+  last_commit_relative: string;
+}
+
+export interface CommitNode {
+  sha: string;
+  short_sha: string;
+  parents: string[];
+  refs: string[];
+  subject: string;
+  author: string;
+  relative_date: string;
+}
+
+export interface WorktreeInfo {
+  path: string;
+  head: string;
+  branch: string | null;
+  is_bare: boolean;
+  is_detached: boolean;
+}
+
+export interface ChangedFile {
+  code: string;
+  path: string;
+}
+
+export interface RepoDetail {
+  id: string;
+  name: string;
+  path: string;
+  status: RepoStatus;
+  remotes: RemoteInfo[];
+  branches: BranchInfo[];
+  commits: CommitNode[];
+  worktrees: WorktreeInfo[];
+  changed_files: ChangedFile[];
+}
+
+export interface RemoteRepo {
+  name: string;
+  full_name: string;
+  description: string | null;
+  clone_url: string;
+  html_url: string;
+  is_private: boolean;
+  already_cloned: boolean;
+}
+
+export interface ListRemoteReposResponse {
+  owner: string;
+  repos: RemoteRepo[];
+}
+
+export interface CloneRepoResponse {
+  name: string;
+  path: string;
+}
+
 export interface ScanLibraryResponse {
   root_path: string;
   repos: RepoCard[];
@@ -88,6 +159,29 @@ export async function openInEditor(path: string): Promise<{ ok: boolean }> {
 
 export async function openInTerminal(path: string): Promise<{ ok: boolean }> {
   return invoke<{ ok: boolean }>("open_in_terminal", { path });
+}
+
+export async function getRepoDetail(path: string): Promise<RepoDetail> {
+  return invoke<RepoDetail>("get_repo_detail", { path });
+}
+
+export async function listRemoteRepos(
+  owner?: string,
+): Promise<ListRemoteReposResponse> {
+  return invoke<ListRemoteReposResponse>(
+    "list_remote_repos",
+    owner?.trim() ? { owner: owner.trim() } : {},
+  );
+}
+
+export async function cloneRemoteRepo(
+  cloneUrl: string,
+  name: string,
+): Promise<CloneRepoResponse> {
+  return invoke<CloneRepoResponse>("clone_remote_repo", {
+    clone_url: cloneUrl,
+    name,
+  });
 }
 
 export async function runAction(

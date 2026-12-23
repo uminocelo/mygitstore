@@ -693,4 +693,162 @@ describe("App library scan and status loading", () => {
     await fireEvent.click(screen.getByRole("button", { name: /dismiss/i }));
     expect(onDismissBulkReport).toHaveBeenCalledTimes(1);
   });
+
+  it("opens RepoDetail page when clicking a repo card", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "get_prefs") {
+        return Promise.resolve({
+          version: 1,
+          root_path: "/Users/dev/Github",
+          updated_at: "2026-12-22T15:30:00Z",
+        });
+      }
+      if (cmd === "scan_library") {
+        return Promise.resolve({
+          root_path: "/Users/dev/Github",
+          repos: [
+            {
+              id: "/Users/dev/Github/myplaystore",
+              name: "myplaystore",
+              path: "/Users/dev/Github/myplaystore",
+            },
+          ],
+        });
+      }
+      if (cmd === "get_status") {
+        return Promise.resolve({ statuses: {} });
+      }
+      if (cmd === "get_repo_detail") {
+        return Promise.resolve({
+          id: "/Users/dev/Github/myplaystore",
+          name: "myplaystore",
+          path: "/Users/dev/Github/myplaystore",
+          status: {
+            branch: "main",
+            dirty: false,
+            ahead: 0,
+            behind: 0,
+            upstream: "origin/main",
+            error: null,
+          },
+          remotes: [
+            {
+              name: "origin",
+              fetch_url: "https://github.com/uminocelo/myplaystore.git",
+              push_url: "https://github.com/uminocelo/myplaystore.git",
+            },
+          ],
+          branches: [
+            {
+              name: "main",
+              is_current: true,
+              is_remote: false,
+              upstream: "origin/main",
+              last_commit_sha: "abc1234",
+              last_commit_subject: "feat: initial",
+              last_commit_relative: "2 hours ago",
+            },
+          ],
+          commits: [
+            {
+              sha: "abc123456789",
+              short_sha: "abc1234",
+              parents: [],
+              refs: ["HEAD -> main", "origin/main"],
+              subject: "feat: initial",
+              author: "Dev",
+              relative_date: "2 hours ago",
+            },
+          ],
+          worktrees: [
+            {
+              path: "/Users/dev/Github/myplaystore",
+              head: "abc1234",
+              branch: "main",
+              is_bare: false,
+              is_detached: false,
+            },
+          ],
+          changed_files: [],
+        });
+      }
+      return Promise.reject(new Error(`Unexpected command: ${cmd}`));
+    });
+
+    render(App);
+
+    await fireEvent.click(
+      await screen.findByRole("button", { name: /open myplaystore details/i }),
+    );
+
+    expect(invokeMock).toHaveBeenCalledWith("get_repo_detail", {
+      path: "/Users/dev/Github/myplaystore",
+    });
+    expect(
+      await screen.findByRole("heading", { name: /git graph/i }),
+    ).toBeTruthy();
+    expect(screen.getByText("feat: initial")).toBeTruthy();
+
+    await fireEvent.click(screen.getByRole("button", { name: /back/i }));
+    expect(
+      await screen.findByRole("heading", { name: "Discover" }),
+    ).toBeTruthy();
+  });
+
+  it("loads ephemeral GitHub repos and clones a missing repo via Get", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "get_prefs") {
+        return Promise.resolve({
+          version: 1,
+          root_path: "/Users/dev/Github/uminocelo",
+          updated_at: "2026-12-22T15:30:00Z",
+        });
+      }
+      if (cmd === "scan_library") {
+        return Promise.resolve({
+          root_path: "/Users/dev/Github/uminocelo",
+          repos: [],
+        });
+      }
+      if (cmd === "list_remote_repos") {
+        return Promise.resolve({
+          owner: "uminocelo",
+          repos: [
+            {
+              name: "cloud-cli",
+              full_name: "uminocelo/cloud-cli",
+              description: "CLI helper",
+              clone_url: "git@github.com:uminocelo/cloud-cli.git",
+              html_url: "https://github.com/uminocelo/cloud-cli",
+              is_private: false,
+              already_cloned: false,
+            },
+          ],
+        });
+      }
+      if (cmd === "clone_remote_repo") {
+        return Promise.resolve({
+          name: "cloud-cli",
+          path: "/Users/dev/Github/uminocelo/cloud-cli",
+        });
+      }
+      return Promise.reject(new Error(`Unexpected command: ${cmd}`));
+    });
+
+    render(App);
+
+    await fireEvent.click(
+      await screen.findByRole("button", { name: /available \(github\)/i }),
+    );
+
+    expect(
+      await screen.findByRole("heading", { name: "cloud-cli" }),
+    ).toBeTruthy();
+
+    await fireEvent.click(screen.getByRole("button", { name: /^get$/i }));
+    expect(invokeMock).toHaveBeenCalledWith("clone_remote_repo", {
+      clone_url: "git@github.com:uminocelo/cloud-cli.git",
+      name: "cloud-cli",
+    });
+  });
 });

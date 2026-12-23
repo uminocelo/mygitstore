@@ -2,9 +2,16 @@
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { onDestroy, onMount } from "svelte";
   import EmptyState from "./lib/EmptyState.svelte";
+  import MyGitStoreLogo from "./lib/MyGitStoreLogo.svelte";
+  import RemoteReposView from "./lib/RemoteReposView.svelte";
   import RepoCardGrid, { type ShelfFilter } from "./lib/RepoCardGrid.svelte";
+  import RepoDetailView from "./lib/RepoDetail.svelte";
+  import SettingsModal from "./lib/SettingsModal.svelte";
   import {
+    cloneRemoteRepo,
+    getRepoDetail,
     getStatus,
+    listRemoteRepos,
     openInEditor,
     openInFileManager,
     openInTerminal,
@@ -15,14 +22,25 @@
     type ActionKind,
     type ActionProgressPayload,
     type BulkRun,
+    type RemoteRepo,
     type RepoCard,
+    type RepoDetail,
     type RepoStatus,
   } from "./lib/library";
   import {
+    addWorkspace,
     getPrefs,
+    importParentWorkspaces,
     parseCommandError,
+    removeWorkspace,
     setRootPath,
+    switchWorkspace,
+    syncNow,
+    updateDaemonPrefs,
+    updateGithubAccounts,
+    updateToolPrefs,
     type Prefs,
+    type SyncSummary,
   } from "./lib/prefs";
 
   let prefs = $state<Prefs | null>(null);
@@ -37,17 +55,100 @@
   let pickingFolder = $state(false);
   let rootMissing = $state(false);
   let pendingBulkPush = $state<RepoCard[] | null>(null);
+  let selectedRepo = $state<RepoCard | null>(null);
+  let repoDetail = $state<RepoDetail | null>(null);
+  let loadingDetail = $state(false);
+  let remoteViewOpen = $state(false);
+  let remoteOwner = $state("");
+  let remoteRepos = $state<RemoteRepo[]>([]);
+  let loadingRemote = $state(false);
+  let remoteError = $state<string | null>(null);
+  let cloningNames = $state<Record<string, boolean>>({});
+  let settingsOpen = $state(false);
+  let savingSettings = $state(false);
+  let syncingNow = $state(false);
   let errorMessage = $state<string | null>(null);
   let activeFilter = $state<ShelfFilter>("all");
   let searchQuery = $state("");
   let unlistenProgress: UnlistenFn | null = null;
+  let unlistenDaemon: UnlistenFn | null = null;
 
+  let workspaces = $derived(prefs?.workspaces ?? []);
+  let activeWorkspaceId = $derived(prefs?.active_workspace_id ?? null);
   let updatesCount = $derived(
     repos.filter((r) => (statuses[r.path]?.behind ?? 0) > 0).length,
   );
   let dirtyCount = $derived(
     repos.filter((r) => Boolean(statuses[r.path]?.dirty)).length,
   );
+
+  function resetLibraryViewState() {
+    repos = [];
+    statuses = {};
+    actions = {};
+    selectedPaths = {};
+    bulkRun = null;
+    selectedRepo = null;
+    repoDetail = null;
+    remoteViewOpen = false;
+    remoteRepos = [];
+    remoteError = null;
+    activeFilter = "all";
+    searchQuery = "";
+  }
+
+  async function loadRemoteCatalog(ownerOverride?: string) {
+    loadingRemote = true;
+    remoteError = null;
+    try {
+      const res = await listRemoteRepos(ownerOverride);
+      remoteOwner = res.owner;
+      remoteRepos = res.repos;
+    } catch (err) {
+      remoteError = parseCommandError(err).message;
+    } finally {
+      loadingRemote = false;
+    }
+  }
+
+  function openRemoteView() {
+    selectedRepo = null;
+    remoteViewOpen = true;
+    if (remoteRepos.length === 0 && !loadingRemote) {
+      void loadRemoteCatalog();
+    }
+  }
+
+  async function handleCloneRemoteRepo(repo: RemoteRepo) {
+    if (cloningNames[repo.name]) return;
+    cloningNames = { ...cloningNames, [repo.name]: true };
+    remoteError = null;
+    try {
+      await cloneRemoteRepo(repo.clone_url, repo.name);
+      remoteRepos = remoteRepos.map((r) =>
+        r.full_name === repo.full_name ? { ...r, already_cloned: true } : r,
+      );
+      await refreshLibrary();
+    } catch (err) {
+      remoteError = parseCommandError(err).message;
+    } finally {
+      cloningNames = { ...cloningNames, [repo.name]: false };
+    }
+  }
+
+  async function openRepoDetail(repo: RepoCard) {
+    selectedRepo = repo;
+    repoDetail = null;
+    loadingDetail = true;
+    errorMessage = null;
+    try {
+      repoDetail = await getRepoDetail(repo.path);
+    } catch (err) {
+      errorMessage = parseCommandError(err).message;
+    } finally {
+      loadingDetail = false;
+    }
+  }
 
   async function loadStatuses(repoList: RepoCard[]) {
     if (repoList.length === 0) return;
@@ -129,11 +230,19 @@
     errorMessage = null;
     try {
       const result = await setRootPath({ pick: true });
-      prefs = {
-        version: prefs?.version ?? 1,
-        root_path: result.root_path,
-        updated_at: new Date().toISOString(),
-      };
+      const updated = await getPrefs().catch(() => null);
+      if (updated) {
+        prefs = updated;
+      } else {
+        prefs = {
+          version: prefs?.version ?? 1,
+          root_path: result.root_path,
+          active_workspace_id: result.root_path,
+          workspaces: prefs?.workspaces ?? [],
+          updated_at: new Date().toISOString(),
+        };
+      }
+      resetLibraryViewState();
       await refreshLibrary();
     } catch (err) {
       const parsed = parseCommandError(err);
@@ -142,6 +251,120 @@
       }
     } finally {
       pickingFolder = false;
+    }
+  }
+
+  async function handleAddWorkspace() {
+    if (pickingFolder) return;
+    pickingFolder = true;
+    errorMessage = null;
+    try {
+      prefs = await addWorkspace({ pick: true });
+      resetLibraryViewState();
+      await refreshLibrary();
+    } catch (err) {
+      const parsed = parseCommandError(err);
+      if (parsed.code !== "cancelled") {
+        errorMessage = parsed.message;
+      }
+    } finally {
+      pickingFolder = false;
+    }
+  }
+
+  async function handleImportParentWorkspaces() {
+    if (pickingFolder) return;
+    pickingFolder = true;
+    errorMessage = null;
+    try {
+      prefs = await importParentWorkspaces({ pick: true });
+      resetLibraryViewState();
+      if (prefs.root_path) {
+        await refreshLibrary();
+      }
+    } catch (err) {
+      const parsed = parseCommandError(err);
+      if (parsed.code !== "cancelled") {
+        errorMessage = parsed.message;
+      }
+    } finally {
+      pickingFolder = false;
+    }
+  }
+
+  async function handleSwitchWorkspace(id: string) {
+    if (id === activeWorkspaceId) return;
+    errorMessage = null;
+    try {
+      prefs = await switchWorkspace(id);
+      resetLibraryViewState();
+      await refreshLibrary();
+    } catch (err) {
+      errorMessage = parseCommandError(err).message;
+    }
+  }
+
+  async function handleSaveToolPrefs(settings: {
+    preferredEditor: string | null;
+    preferredTerminal: string | null;
+    autoSyncEnabled: boolean;
+    autoSyncIntervalMins: number;
+    keepInTray: boolean;
+    launchAgentEnabled: boolean;
+    githubAccounts: string[];
+  }) {
+    savingSettings = true;
+    errorMessage = null;
+    try {
+      await updateToolPrefs(
+        settings.preferredEditor,
+        settings.preferredTerminal,
+      );
+      await updateDaemonPrefs({
+        autoSyncEnabled: settings.autoSyncEnabled,
+        autoSyncIntervalMins: settings.autoSyncIntervalMins,
+        keepInTray: settings.keepInTray,
+        launchAgentEnabled: settings.launchAgentEnabled,
+      });
+      prefs = await updateGithubAccounts(settings.githubAccounts);
+      settingsOpen = false;
+      if (remoteViewOpen) {
+        void loadRemoteCatalog();
+      }
+    } catch (err) {
+      errorMessage = parseCommandError(err).message;
+    } finally {
+      savingSettings = false;
+    }
+  }
+
+  async function handleSyncNow() {
+    if (syncingNow) return;
+    syncingNow = true;
+    errorMessage = null;
+    try {
+      await syncNow();
+      prefs = await getPrefs().catch(() => prefs);
+      if (repos.length > 0) {
+        void loadStatuses(repos);
+      }
+    } catch (err) {
+      errorMessage = parseCommandError(err).message;
+    } finally {
+      syncingNow = false;
+    }
+  }
+
+  async function handleRemoveWorkspace(id: string) {
+    errorMessage = null;
+    try {
+      prefs = await removeWorkspace(id);
+      resetLibraryViewState();
+      if (prefs.root_path) {
+        await refreshLibrary();
+      }
+    } catch (err) {
+      errorMessage = parseCommandError(err).message;
     }
   }
 
@@ -192,6 +415,9 @@
       actions = { ...actions, [repo.path]: res.job };
       if (res.job.state === "ok") {
         await loadStatuses([repo]);
+        if (selectedRepo?.path === repo.path) {
+          void openRepoDetail(repo);
+        }
       }
     } catch (err) {
       const parsed = parseCommandError(err);
@@ -310,10 +536,25 @@
       .catch(() => {
         // Ignore event registration failure in non-Tauri test environments
       });
+    void listen<SyncSummary>("daemon://synced", () => {
+      void getPrefs()
+        .then((p) => {
+          prefs = p;
+        })
+        .catch(() => {});
+      if (repos.length > 0) {
+        void loadStatuses(repos);
+      }
+    })
+      .then((unlisten) => {
+        unlistenDaemon = unlisten;
+      })
+      .catch(() => {});
   });
 
   onDestroy(() => {
     unlistenProgress?.();
+    unlistenDaemon?.();
   });
 </script>
 
@@ -321,80 +562,166 @@
   <aside class="sidebar" aria-label="Store navigation">
     <div class="brand">
       <div class="brand-icon" aria-hidden="true">
-        <svg
-          width="18"
-          height="18"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2.2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        >
-          <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" />
-          <path d="M12 12l8-4.5" />
-          <path d="M12 12v9" />
-          <path d="M12 12L4 7.5" />
-        </svg>
+        <MyGitStoreLogo size={34} />
       </div>
       <div>
-        <span class="brand-name">MyPlaystore</span>
+        <span class="brand-name">MyGitStore</span>
         <span class="brand-tag">Local Git Store</span>
       </div>
     </div>
 
     {#if prefs?.root_path}
+      <div class="workspace-panel">
+        <div class="workspace-header">
+          <span class="workspace-heading">Profiles</span>
+          <button
+            type="button"
+            class="workspace-add-btn"
+            disabled={pickingFolder}
+            onclick={handleAddWorkspace}
+          >
+            + Add
+          </button>
+        </div>
+
+        <div class="workspace-list" role="list" aria-label="Workspace profiles">
+          {#each workspaces as ws (ws.id)}
+            <div
+              class={ws.id === activeWorkspaceId
+                ? "workspace-row workspace-row-active"
+                : "workspace-row"}
+              role="listitem"
+            >
+              <button
+                type="button"
+                class="workspace-switch-btn"
+                onclick={() => handleSwitchWorkspace(ws.id)}
+                title={ws.root_path}
+              >
+                <span class="workspace-dot" aria-hidden="true"></span>
+                <span class="workspace-name">{ws.name}</span>
+              </button>
+              {#if workspaces.length > 1}
+                <button
+                  type="button"
+                  class="workspace-remove-btn"
+                  aria-label={`Remove ${ws.name}`}
+                  onclick={() => handleRemoveWorkspace(ws.id)}
+                >
+                  ×
+                </button>
+              {/if}
+            </div>
+          {/each}
+        </div>
+      </div>
+
       <nav class="nav-list">
         <button
           type="button"
-          class={activeFilter === "all" ? "nav-item nav-item-active" : "nav-item"}
-          onclick={() => (activeFilter = "all")}
+          class={!remoteViewOpen && activeFilter === "all"
+            ? "nav-item nav-item-active"
+            : "nav-item"}
+          onclick={() => {
+            remoteViewOpen = false;
+            selectedRepo = null;
+            activeFilter = "all";
+          }}
         >
           <span>Discover</span>
           <span class="nav-count">{repos.length}</span>
         </button>
         <button
           type="button"
-          class={activeFilter === "updates"
+          class={!remoteViewOpen && activeFilter === "updates"
             ? "nav-item nav-item-active"
             : "nav-item"}
-          onclick={() => (activeFilter = "updates")}
+          onclick={() => {
+            remoteViewOpen = false;
+            selectedRepo = null;
+            activeFilter = "updates";
+          }}
         >
           <span>Updates</span>
           <span class="nav-count">{updatesCount}</span>
         </button>
         <button
           type="button"
-          class={activeFilter === "dirty"
+          class={!remoteViewOpen && activeFilter === "dirty"
             ? "nav-item nav-item-active"
             : "nav-item"}
-          onclick={() => (activeFilter = "dirty")}
+          onclick={() => {
+            remoteViewOpen = false;
+            selectedRepo = null;
+            activeFilter = "dirty";
+          }}
         >
           <span>Modified</span>
           <span class="nav-count">{dirtyCount}</span>
         </button>
         <button
           type="button"
-          class={activeFilter === "local"
+          class={!remoteViewOpen && activeFilter === "local"
             ? "nav-item nav-item-active"
             : "nav-item"}
-          onclick={() => (activeFilter = "local")}
+          onclick={() => {
+            remoteViewOpen = false;
+            selectedRepo = null;
+            activeFilter = "local";
+          }}
         >
           <span>Local Only</span>
+        </button>
+        <button
+          type="button"
+          class={remoteViewOpen ? "nav-item nav-item-active" : "nav-item"}
+          onclick={openRemoteView}
+        >
+          <span>Available (GitHub)</span>
         </button>
       </nav>
 
       <div class="sidebar-footer">
         <p class="footer-label">Library Root</p>
         <p class="footer-path" title={prefs.root_path}>{prefs.root_path}</p>
-        <button
-          type="button"
-          class="change-folder-btn"
-          disabled={pickingFolder}
-          onclick={handleChooseFolder}
-        >
-          {pickingFolder ? "Choosing…" : "Change folder"}
-        </button>
+        <div class="footer-actions">
+          <button
+            type="button"
+            class="change-folder-btn"
+            disabled={pickingFolder}
+            onclick={handleChooseFolder}
+          >
+            {pickingFolder ? "Choosing…" : "Change folder"}
+          </button>
+          <button
+            type="button"
+            class="change-folder-btn"
+            disabled={pickingFolder}
+            onclick={handleImportParentWorkspaces}
+          >
+            Import profiles…
+          </button>
+          <button
+            type="button"
+            class="change-folder-btn"
+            disabled={syncingNow}
+            onclick={handleSyncNow}
+          >
+            {syncingNow ? "Syncing all…" : "Sync all now"}
+          </button>
+          <button
+            type="button"
+            class="change-folder-btn"
+            onclick={() => (settingsOpen = true)}
+          >
+            Settings
+          </button>
+        </div>
+        {#if prefs.last_sync_at}
+          <p class="last-sync-note">
+            Last sync: {new Date(prefs.last_sync_at).toLocaleTimeString()}
+          </p>
+        {/if}
       </div>
     {/if}
   </aside>
@@ -413,9 +740,13 @@
     {/if}
 
     {#if loading}
-      <p class="loading-state">Loading MyPlaystore…</p>
+      <p class="loading-state">Loading MyGitStore…</p>
     {:else if !prefs?.root_path}
-      <EmptyState onChooseFolder={handleChooseFolder} busy={pickingFolder} />
+      <EmptyState
+        onChooseFolder={handleChooseFolder}
+        onImportParent={handleImportParentWorkspaces}
+        busy={pickingFolder}
+      />
     {:else if rootMissing}
       <section class="missing-root-card" role="alert">
         <h2>Library folder not found</h2>
@@ -432,6 +763,34 @@
           {pickingFolder ? "Choosing folder…" : "Choose new folder"}
         </button>
       </section>
+    {:else if remoteViewOpen}
+      <RemoteReposView
+        owner={remoteOwner}
+        accounts={prefs?.github_accounts ?? []}
+        repos={remoteRepos}
+        loading={loadingRemote}
+        error={remoteError}
+        {cloningNames}
+        onLoad={(nextOwner) => loadRemoteCatalog(nextOwner)}
+        onClone={handleCloneRemoteRepo}
+        onOpenSettings={() => (settingsOpen = true)}
+      />
+    {:else if selectedRepo}
+      <RepoDetailView
+        repo={selectedRepo}
+        detail={repoDetail}
+        loading={loadingDetail}
+        action={actions[selectedRepo.path] ?? null}
+        onBack={() => {
+          selectedRepo = null;
+          repoDetail = null;
+        }}
+        onRefresh={() => selectedRepo && openRepoDetail(selectedRepo)}
+        onAction={handleAction}
+        onOpenEditor={handleOpenEditor}
+        onOpenTerminal={handleOpenTerminal}
+        onOpenFolder={handleOpenFolder}
+      />
     {:else}
       <RepoCardGrid
         rootPath={prefs.root_path}
@@ -449,6 +808,7 @@
         onOpenEditor={handleOpenEditor}
         onOpenTerminal={handleOpenTerminal}
         onAction={handleAction}
+        onSelectRepo={openRepoDetail}
         onToggleSelect={handleToggleSelect}
         onSelectAll={handleSelectAll}
         onClearSelection={handleClearSelection}
@@ -502,22 +862,40 @@
       </div>
     </div>
   {/if}
+
+  {#if settingsOpen}
+    <SettingsModal
+      preferredEditor={prefs?.preferred_editor ?? null}
+      preferredTerminal={prefs?.preferred_terminal ?? null}
+      autoSyncEnabled={prefs?.auto_sync_enabled ?? true}
+      autoSyncIntervalMins={prefs?.auto_sync_interval_mins ?? 15}
+      keepInTray={prefs?.keep_in_tray ?? true}
+      launchAgentEnabled={prefs?.launch_agent_enabled ?? false}
+      githubAccounts={prefs?.github_accounts ?? []}
+      saving={savingSettings}
+      onSave={handleSaveToolPrefs}
+      onClose={() => (settingsOpen = false)}
+    />
+  {/if}
 </div>
 
 <style>
   .app-frame {
-    min-height: 100vh;
+    height: 100vh;
+    overflow: hidden;
     display: grid;
     grid-template-columns: 230px minmax(0, 1fr);
   }
 
   .sidebar {
+    height: 100vh;
+    overflow-y: auto;
     background: var(--sidebar-bg);
     border-right: 1px solid var(--border);
-    padding: 1.25rem 0.9rem;
+    padding: 1.1rem 0.9rem;
     display: flex;
     flex-direction: column;
-    gap: 1.5rem;
+    gap: 1.15rem;
   }
 
   .brand {
@@ -530,12 +908,8 @@
   .brand-icon {
     width: 34px;
     height: 34px;
-    border-radius: 9px;
     display: grid;
     place-items: center;
-    background: linear-gradient(135deg, #0a84ff, #5e5ce6);
-    color: #ffffff;
-    box-shadow: 0 4px 10px rgba(10, 132, 255, 0.25);
     flex-shrink: 0;
   }
 
@@ -556,6 +930,131 @@
     display: flex;
     flex-direction: column;
     gap: 0.2rem;
+  }
+
+  .workspace-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+  }
+
+  .workspace-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 0.4rem;
+  }
+
+  .workspace-heading {
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+  }
+
+  .workspace-add-btn {
+    border: none;
+    background: transparent;
+    color: var(--accent);
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 0.1rem 0.3rem;
+    border-radius: 6px;
+  }
+
+  .workspace-add-btn:hover:not(:disabled) {
+    background: var(--accent-soft);
+  }
+
+  .workspace-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+  }
+
+  .workspace-row {
+    display: flex;
+    align-items: center;
+    border-radius: 10px;
+    transition: background 0.12s ease;
+  }
+
+  .workspace-row:hover {
+    background: var(--border);
+  }
+
+  .workspace-row-active {
+    background: var(--accent-soft);
+  }
+
+  .workspace-switch-btn {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    padding: 0.45rem 0.65rem;
+    font-size: 0.86rem;
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    cursor: pointer;
+    text-align: left;
+  }
+
+  .workspace-row-active .workspace-switch-btn {
+    color: var(--accent);
+    font-weight: 650;
+  }
+
+  .workspace-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--muted);
+    opacity: 0.45;
+    flex-shrink: 0;
+  }
+
+  .workspace-row-active .workspace-dot {
+    background: var(--accent);
+    opacity: 1;
+  }
+
+  .workspace-name {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .workspace-remove-btn {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-size: 0.95rem;
+    padding: 0.2rem 0.45rem;
+    cursor: pointer;
+    border-radius: 6px;
+  }
+
+  .workspace-remove-btn:hover {
+    color: var(--danger-text);
+  }
+
+  .footer-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+
+  .last-sync-note {
+    margin: 0.55rem 0 0;
+    font-size: 0.72rem;
+    color: var(--muted);
+    text-align: center;
   }
 
   .nav-item {
@@ -599,7 +1098,7 @@
 
   .sidebar-footer {
     margin-top: auto;
-    padding: 0.85rem;
+    padding: 0.75rem;
     border-radius: 14px;
     background: var(--surface);
     border: 1px solid var(--border);
@@ -640,6 +1139,8 @@
   }
 
   .content {
+    height: 100vh;
+    overflow-y: auto;
     padding: 1.75rem 2rem;
     min-width: 0;
   }
@@ -772,12 +1273,20 @@
 
   @media (max-width: 760px) {
     .app-frame {
+      height: auto;
+      overflow: visible;
       grid-template-columns: 1fr;
     }
 
     .sidebar {
+      height: auto;
       border-right: none;
       border-bottom: 1px solid var(--border);
+    }
+
+    .content {
+      height: auto;
+      overflow-y: visible;
     }
   }
 </style>

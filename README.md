@@ -1,4 +1,4 @@
-# MyPlaystore
+# MyGitStore
 
 Desktop app for managing a local library of git repositories like a store shelf.
 

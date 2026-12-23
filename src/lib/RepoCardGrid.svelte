@@ -33,6 +33,7 @@
     onSearchChange?: (query: string) => void;
     onRetryBulkJob?: (repoPath: string, kind: ActionKind) => void;
     onDismissBulkReport?: () => void;
+    onSelectRepo?: (repo: RepoCard) => void;
   }
 
   let {
@@ -59,6 +60,7 @@
     onSearchChange,
     onRetryBulkJob,
     onDismissBulkReport,
+    onSelectRepo,
   }: Props = $props();
 
   let showBulkDetails = $state(false);
@@ -380,34 +382,40 @@
             : "repo-card"}
         >
           <div class="card-top">
-            <div
-              class="repo-icon"
-              style={`background: ${gradientFor(repo.name)}`}
-              aria-hidden="true"
+            <button
+              type="button"
+              class="card-open-trigger"
+              onclick={() => onSelectRepo?.(repo)}
+              aria-label={`Open ${repo.name} details`}
             >
-              {repo.name.slice(0, 1).toUpperCase()}
-            </div>
-
-            <div class="repo-title-wrap">
-              <div class="title-line">
-                <h3 class="repo-name">{repo.name}</h3>
-                <input
-                  type="checkbox"
-                  class="repo-select"
-                  aria-label={`Select ${repo.name}`}
-                  checked={Boolean(selectedPaths[repo.path])}
-                  disabled={isBulkRunning}
-                  onchange={() => onToggleSelect?.(repo)}
-                />
+              <div
+                class="repo-icon"
+                style={`background: ${gradientFor(repo.name)}`}
+                aria-hidden="true"
+              >
+                {repo.name.slice(0, 1).toUpperCase()}
               </div>
-              <p class="repo-path" title={repo.path}>
-                {#if status?.upstream}
-                  {status.upstream}
-                {:else}
-                  {repo.path}
-                {/if}
-              </p>
-            </div>
+
+              <div class="repo-title-wrap">
+                <h3 class="repo-name">{repo.name}</h3>
+                <p class="repo-path" title={repo.path}>
+                  {#if status?.upstream}
+                    {status.upstream}
+                  {:else}
+                    {repo.path}
+                  {/if}
+                </p>
+              </div>
+            </button>
+
+            <input
+              type="checkbox"
+              class="repo-select"
+              aria-label={`Select ${repo.name}`}
+              checked={Boolean(selectedPaths[repo.path])}
+              disabled={isBulkRunning}
+              onchange={() => onToggleSelect?.(repo)}
+            />
           </div>
 
           <div class="status-row">
@@ -799,8 +807,28 @@
   .card-top {
     display: flex;
     align-items: center;
-    gap: 0.9rem;
+    justify-content: space-between;
+    gap: 0.55rem;
     min-width: 0;
+  }
+
+  .card-open-trigger {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    background: transparent;
+    padding: 0;
+    margin: 0;
+    color: inherit;
+    text-align: left;
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    cursor: pointer;
+  }
+
+  .card-open-trigger:hover .repo-name {
+    color: var(--accent);
   }
 
   .repo-icon {

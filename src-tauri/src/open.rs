@@ -101,81 +101,177 @@ pub fn reveal_in_os_file_manager(canonical_path: &Path) -> Result<(), String> {
     }
 }
 
-/// Launches the native terminal at `canonical_path`.
-pub fn open_terminal_in_os(canonical_path: &Path) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    let status = Command::new("open")
-        .args(["-a", "Terminal"])
-        .arg(canonical_path)
-        .status()
-        .map_err(|err| format!("Failed to launch Terminal: {err}"))?;
-
-    #[cfg(target_os = "linux")]
-    let status = Command::new("x-terminal-emulator")
-        .current_dir(canonical_path)
-        .status()
-        .map_err(|err| format!("Failed to launch terminal: {err}"))?;
-
-    #[cfg(target_os = "windows")]
-    let status = Command::new("cmd")
-        .args(["/C", "start", "cmd", "/K", "cd", "/d"])
-        .arg(canonical_path)
-        .status()
-        .map_err(|err| format!("Failed to launch Command Prompt: {err}"))?;
-
-    if status.success() {
-        Ok(())
-    } else {
-        Err(format!(
-            "Terminal exited with status {}",
-            status
-                .code()
-                .map_or_else(|| "unknown".to_string(), |c| c.to_string())
-        ))
-    }
-}
-
-/// Launches the configured or detected code editor on `canonical_path`.
-pub fn open_editor_in_os(canonical_path: &Path) -> Result<(), String> {
-    if let Ok(editor_cmd) = std::env::var("MYPLAYSTORE_EDITOR") {
-        let trimmed = editor_cmd.trim();
-        if !trimmed.is_empty() {
-            let status = Command::new(trimmed)
-                .arg(canonical_path)
-                .status()
-                .map_err(|err| format!("Failed to launch editor '{trimmed}': {err}"))?;
-            if status.success() {
-                return Ok(());
-            }
-            return Err(format!("Editor '{trimmed}' exited with error"));
-        }
-    }
+/// Launches the native terminal at `canonical_path`, respecting `preferred_terminal`.
+pub fn open_terminal_in_os(canonical_path: &Path, preferred: Option<&str>) -> Result<(), String> {
+    let pref = preferred.map(str::trim).filter(|s| !s.is_empty());
 
     #[cfg(target_os = "macos")]
     {
-        for app_name in ["Cursor", "Visual Studio Code"] {
-            if let Ok(status) = Command::new("open")
-                .args(["-a", app_name])
+        let app_name = match pref {
+            None | Some("auto") | Some("terminal") => Some("Terminal"),
+            Some("iterm") => Some("iTerm"),
+            Some("warp") => Some("Warp"),
+            Some("ghostty") => Some("Ghostty"),
+            Some("alacritty") => Some("Alacritty"),
+            Some("kitty") => Some("kitty"),
+            Some(custom) => {
+                if let Ok(status) = Command::new("open")
+                    .args(["-a", custom])
+                    .arg(canonical_path)
+                    .status()
+                {
+                    if status.success() {
+                        return Ok(());
+                    }
+                }
+                if let Ok(status) = Command::new(custom).current_dir(canonical_path).status() {
+                    if status.success() {
+                        return Ok(());
+                    }
+                }
+                return Err(format!("Failed to launch terminal '{custom}'."));
+            }
+        };
+
+        if let Some(app) = app_name {
+            let status = Command::new("open")
+                .args(["-a", app])
                 .arg(canonical_path)
                 .status()
-            {
-                if status.success() {
-                    return Ok(());
-                }
-            }
-        }
-    }
-
-    for cli in ["cursor", "code"] {
-        if let Ok(status) = Command::new(cli).arg(canonical_path).status() {
+                .map_err(|err| format!("Failed to launch {app}: {err}"))?;
             if status.success() {
                 return Ok(());
             }
+            return Err(format!(
+                "{app} exited with status {}",
+                status
+                    .code()
+                    .map_or_else(|| "unknown".to_string(), |c| c.to_string())
+            ));
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        let bin = pref.unwrap_or("x-terminal-emulator");
+        let status = Command::new(bin)
+            .current_dir(canonical_path)
+            .status()
+            .map_err(|err| format!("Failed to launch terminal '{bin}': {err}"))?;
+        if status.success() {
+            return Ok(());
+        }
+        return Err(format!("Terminal '{bin}' exited with error"));
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let _ = pref;
+        let status = Command::new("cmd")
+            .args(["/C", "start", "cmd", "/K", "cd", "/d"])
+            .arg(canonical_path)
+            .status()
+            .map_err(|err| format!("Failed to launch Command Prompt: {err}"))?;
+        if status.success() {
+            return Ok(());
+        }
+        return Err("Command Prompt exited with error".to_string());
+    }
+
+    #[allow(unreachable_code)]
+    Err("Unsupported platform for terminal launch.".to_string())
+}
+
+fn try_launch_editor_app_or_cli(canonical_path: &Path, mac_app: Option<&str>, cli: &str) -> bool {
+    #[cfg(target_os = "macos")]
+    if let Some(app_name) = mac_app {
+        if let Ok(status) = Command::new("open")
+            .args(["-a", app_name])
+            .arg(canonical_path)
+            .status()
+        {
+            if status.success() {
+                return true;
+            }
+        }
+    }
+    let _ = mac_app;
+
+    if let Ok(status) = Command::new(cli).arg(canonical_path).status() {
+        if status.success() {
+            return true;
+        }
+    }
+    false
+}
+
+/// Launches the configured or detected code editor on `canonical_path`.
+pub fn open_editor_in_os(canonical_path: &Path, preferred: Option<&str>) -> Result<(), String> {
+    match preferred
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "auto")
+    {
+        Some("cursor") => {
+            if try_launch_editor_app_or_cli(canonical_path, Some("Cursor"), "cursor") {
+                return Ok(());
+            }
+            return Err("Could not launch Cursor.".to_string());
+        }
+        Some("vscode") => {
+            if try_launch_editor_app_or_cli(canonical_path, Some("Visual Studio Code"), "code") {
+                return Ok(());
+            }
+            return Err("Could not launch Visual Studio Code.".to_string());
+        }
+        Some("zed") => {
+            if try_launch_editor_app_or_cli(canonical_path, Some("Zed"), "zed") {
+                return Ok(());
+            }
+            return Err("Could not launch Zed.".to_string());
+        }
+        Some("sublime") => {
+            if try_launch_editor_app_or_cli(canonical_path, Some("Sublime Text"), "subl") {
+                return Ok(());
+            }
+            return Err("Could not launch Sublime Text.".to_string());
+        }
+        Some("windsurf") => {
+            if try_launch_editor_app_or_cli(canonical_path, Some("Windsurf"), "windsurf") {
+                return Ok(());
+            }
+            return Err("Could not launch Windsurf.".to_string());
+        }
+        Some(custom) => {
+            if try_launch_editor_app_or_cli(canonical_path, Some(custom), custom) {
+                return Ok(());
+            }
+            return Err(format!("Could not launch custom editor '{custom}'."));
+        }
+        None => {}
+    }
+
+    if let Ok(editor_cmd) = std::env::var("MYPLAYSTORE_EDITOR") {
+        let trimmed = editor_cmd.trim();
+        if !trimmed.is_empty() {
+            if try_launch_editor_app_or_cli(canonical_path, Some(trimmed), trimmed) {
+                return Ok(());
+            }
+            return Err(format!("Failed to launch editor '{trimmed}'."));
+        }
+    }
+
+    for (mac_app, cli) in [
+        ("Cursor", "cursor"),
+        ("Visual Studio Code", "code"),
+        ("Zed", "zed"),
+    ] {
+        if try_launch_editor_app_or_cli(canonical_path, Some(mac_app), cli) {
+            return Ok(());
         }
     }
 
     Err(
-        "No supported editor found (tried Cursor and VS Code; set MYPLAYSTORE_EDITOR to override)."
+        "No supported editor found (tried Cursor, VS Code, and Zed; configure one in Settings)."
             .to_string(),
     )
 }
@@ -207,11 +303,10 @@ pub fn open_editor_from_prefs(
         .root_path
         .ok_or_else(|| CommandError::new("root_unset", "No library root folder is configured."))?;
 
-    open_with_runner(
-        Path::new(&root_str),
-        Path::new(target_path),
-        open_editor_in_os,
-    )
+    let preferred = prefs.preferred_editor.clone();
+    open_with_runner(Path::new(&root_str), Path::new(target_path), |path| {
+        open_editor_in_os(path, preferred.as_deref())
+    })
 }
 
 /// Resolves the library root from prefs and opens `target_path` in the terminal.
@@ -224,11 +319,10 @@ pub fn open_terminal_from_prefs(
         .root_path
         .ok_or_else(|| CommandError::new("root_unset", "No library root folder is configured."))?;
 
-    open_with_runner(
-        Path::new(&root_str),
-        Path::new(target_path),
-        open_terminal_in_os,
-    )
+    let preferred = prefs.preferred_terminal.clone();
+    open_with_runner(Path::new(&root_str), Path::new(target_path), |path| {
+        open_terminal_in_os(path, preferred.as_deref())
+    })
 }
 
 #[cfg(test)]
