@@ -9,12 +9,18 @@
     ActionKind,
     RepoCard,
     RepoDetail,
+    RepoGithubActivity,
+    RepoPullRequest,
+    RepoWorkflowRun,
   } from "./library";
 
   interface Props {
     repo: RepoCard;
     detail: RepoDetail | null;
     loading?: boolean;
+    githubActivity?: RepoGithubActivity | null;
+    loadingGithub?: boolean;
+    githubError?: string | null;
     action?: ActionJob | null;
     onBack?: () => void;
     onRefresh?: () => void;
@@ -28,6 +34,9 @@
     repo,
     detail,
     loading = false,
+    githubActivity = null,
+    loadingGithub = false,
+    githubError = null,
     action = null,
     onBack,
     onRefresh,
@@ -76,6 +85,51 @@
   let railWidth = $derived(
     Math.max(32, RAIL_PAD_X * 2 + (graphLayout.laneCount - 1) * LANE_SPACING),
   );
+
+  function prStateLabel(pr: RepoPullRequest): string {
+    if (pr.is_draft && pr.state === "OPEN") return "Draft";
+    if (pr.state === "OPEN") return "Open";
+    if (pr.state === "MERGED") return "Merged";
+    if (pr.state === "CLOSED") return "Closed";
+    return pr.state;
+  }
+
+  function prBadgeClass(pr: RepoPullRequest): string {
+    if (pr.is_draft && pr.state === "OPEN") return "badge badge-neutral";
+    if (pr.state === "OPEN") return "badge badge-ok";
+    if (pr.state === "MERGED") return "badge badge-merged";
+    return "badge badge-danger";
+  }
+
+  function runStatusLabel(run: RepoWorkflowRun): string {
+    if (run.status !== "completed") {
+      return run.status.replace(/_/g, " ");
+    }
+    return run.conclusion ?? "completed";
+  }
+
+  function runBadgeClass(run: RepoWorkflowRun): string {
+    if (run.status !== "completed") return "badge badge-warn";
+    switch (run.conclusion) {
+      case "success":
+        return "badge badge-ok";
+      case "failure":
+      case "timed_out":
+      case "startup_failure":
+        return "badge badge-danger";
+      default:
+        return "badge badge-neutral";
+    }
+  }
+
+  function formatShortDate(iso: string): string {
+    const parsed = new Date(iso);
+    if (Number.isNaN(parsed.getTime())) return iso;
+    return parsed.toLocaleDateString(undefined, {
+      month: "short",
+      day: "numeric",
+    });
+  }
 </script>
 
 <section class="detail-page" aria-label={`Repository details for ${repo.name}`}>
@@ -354,6 +408,102 @@
               </div>
             {/each}
           </div>
+        {/if}
+      </section>
+
+      <section class="panel" aria-label="Pull requests">
+        <div class="panel-header">
+          <h3>Pull Requests</h3>
+          <span class="panel-meta">
+            {#if loadingGithub}
+              Loading…
+            {:else}
+              {githubActivity?.pull_requests.length ?? 0}
+            {/if}
+          </span>
+        </div>
+        {#if loadingGithub && !githubActivity}
+          <p class="empty-note">Fetching pull requests from GitHub…</p>
+        {:else if githubError}
+          <p class="empty-note">{githubError}</p>
+        {:else if !githubActivity || githubActivity.pull_requests.length === 0}
+          <p class="empty-note">No pull requests found.</p>
+        {:else}
+          <ul class="item-list">
+            {#each githubActivity.pull_requests as pr (pr.number)}
+              <li class="item-row">
+                <div class="item-main">
+                  <span class="item-title">
+                    <span class={prBadgeClass(pr)}>{prStateLabel(pr)}</span>
+                    <a
+                      class="gh-link"
+                      href={pr.url}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      #{pr.number} {pr.title}
+                    </a>
+                    {#if pr.review_decision === "APPROVED"}
+                      <span class="badge badge-ok">Approved</span>
+                    {:else if pr.review_decision === "CHANGES_REQUESTED"}
+                      <span class="badge badge-warn">Changes</span>
+                    {/if}
+                  </span>
+                  <span class="item-sub">
+                    {pr.head_branch} → {pr.base_branch}
+                    {#if pr.author}
+                      · @{pr.author}
+                    {/if}
+                  </span>
+                </div>
+                <span class="item-right">{formatShortDate(pr.updated_at)}</span>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </section>
+
+      <section class="panel" aria-label="GitHub Actions">
+        <div class="panel-header">
+          <h3>GitHub Actions</h3>
+          <span class="panel-meta">
+            {#if loadingGithub}
+              Loading…
+            {:else}
+              {githubActivity?.workflow_runs.length ?? 0}
+            {/if}
+          </span>
+        </div>
+        {#if loadingGithub && !githubActivity}
+          <p class="empty-note">Fetching workflow runs from GitHub…</p>
+        {:else if githubError}
+          <p class="empty-note">{githubError}</p>
+        {:else if !githubActivity || githubActivity.workflow_runs.length === 0}
+          <p class="empty-note">No workflow runs found.</p>
+        {:else}
+          <ul class="item-list">
+            {#each githubActivity.workflow_runs as run (run.id)}
+              <li class="item-row">
+                <div class="item-main">
+                  <span class="item-title">
+                    <span class={runBadgeClass(run)}>{runStatusLabel(run)}</span>
+                    <a
+                      class="gh-link"
+                      href={run.url}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {run.title}
+                    </a>
+                  </span>
+                  <span class="item-sub">
+                    {run.workflow_name} · {run.head_branch} · {run.event}
+                  </span>
+                </div>
+                <span class="item-right">{formatShortDate(run.created_at)}</span>
+              </li>
+            {/each}
+          </ul>
         {/if}
       </section>
 
@@ -853,6 +1003,26 @@
   .badge-neutral {
     background: var(--pill-bg);
     color: var(--muted);
+  }
+
+  .badge-danger {
+    background: rgba(255, 69, 58, 0.14);
+    color: #ff453a;
+  }
+
+  .badge-merged {
+    background: rgba(191, 90, 242, 0.15);
+    color: #bf5af2;
+  }
+
+  .gh-link {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .gh-link:hover {
+    color: var(--accent);
+    text-decoration: underline;
   }
 
   .store-pill {

@@ -12,7 +12,7 @@ pub mod status;
 use actions::{ActionKind, ActionTracker, RunActionResponse};
 use bulk::{BulkTracker, RunBulkResponse, DEFAULT_BULK_CONCURRENCY};
 use daemon::SyncSummary;
-use github::{CloneRepoResponse, ListRemoteReposResponse};
+use github::{CloneRepoResponse, ListRemoteReposResponse, RepoGithubActivity};
 use open::OpenFolderResponse;
 use prefs::{load_prefs_from_path, CommandError, Prefs, SetRootPathResponse};
 use repo_detail::RepoDetail;
@@ -287,6 +287,25 @@ async fn get_repo_detail(app: tauri::AppHandle, path: String) -> Result<RepoDeta
     .map_err(|err| CommandError::new("detail_failed", format!("Repo detail task failed: {err}")))?
 }
 
+/// Fetches GitHub Pull Requests and Actions workflow runs for a repository via `gh`.
+#[tauri::command]
+async fn get_repo_github_activity(
+    app: tauri::AppHandle,
+    path: String,
+) -> Result<RepoGithubActivity, CommandError> {
+    let prefs_path = prefs_file_path(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        github::get_repo_github_activity_from_prefs(&prefs_path, &path)
+    })
+    .await
+    .map_err(|err| {
+        CommandError::new(
+            "gh_task_failed",
+            format!("GitHub activity task failed: {err}"),
+        )
+    })?
+}
+
 /// Reveals a repository folder in the OS file manager.
 #[tauri::command]
 async fn open_in_file_manager(
@@ -498,6 +517,7 @@ pub fn run() {
             scan_library,
             get_status,
             get_repo_detail,
+            get_repo_github_activity,
             open_in_file_manager,
             open_in_editor,
             open_in_terminal,
