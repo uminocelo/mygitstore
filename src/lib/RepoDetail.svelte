@@ -1,4 +1,9 @@
 <script lang="ts">
+  import {
+    buildGitGraphLayout,
+    GRAPH_LANE_COLORS,
+    type GitGraphLayout,
+  } from "./gitGraph";
   import type {
     ActionJob,
     ActionKind,
@@ -57,48 +62,20 @@
   );
   let isActionRunning = $derived(action?.state === "running");
 
-  const LANE_COLORS = ["#0a84ff", "#30d158", "#ff9f0a", "#bf5af2", "#ff375f"];
+  const LANE_SPACING = 16;
+  const RAIL_PAD_X = 12;
+  const DOT_Y = 17;
 
-  interface GraphRow {
-    lane: number;
-    color: string;
-    isMerge: boolean;
-  }
+  const laneX = (lane: number): number => RAIL_PAD_X + lane * LANE_SPACING;
 
-  let graphRows = $derived.by((): GraphRow[] => {
-    if (!detail) return [];
-    const activeLanes: (string | null)[] = [];
-    return detail.commits.map((commit) => {
-      let lane = activeLanes.indexOf(commit.sha);
-      if (lane === -1) {
-        lane = activeLanes.indexOf(null);
-        if (lane === -1) {
-          lane = activeLanes.length;
-          activeLanes.push(commit.sha);
-        } else {
-          activeLanes[lane] = commit.sha;
-        }
-      }
-
-      const firstParent = commit.parents[0] ?? null;
-      activeLanes[lane] = firstParent;
-
-      for (let i = 1; i < commit.parents.length; i += 1) {
-        const p = commit.parents[i];
-        if (!activeLanes.includes(p)) {
-          const empty = activeLanes.indexOf(null);
-          if (empty === -1) activeLanes.push(p);
-          else activeLanes[empty] = p;
-        }
-      }
-
-      return {
-        lane: Math.min(lane, 4),
-        color: LANE_COLORS[lane % LANE_COLORS.length],
-        isMerge: commit.parents.length > 1,
-      };
-    });
+  let graphLayout = $derived.by((): GitGraphLayout => {
+    if (!detail) return { rows: [], laneCount: 1 };
+    return buildGitGraphLayout(detail.commits);
   });
+
+  let railWidth = $derived(
+    Math.max(32, RAIL_PAD_X * 2 + (graphLayout.laneCount - 1) * LANE_SPACING),
+  );
 </script>
 
 <section class="detail-page" aria-label={`Repository details for ${repo.name}`}>
@@ -249,20 +226,115 @@
         {:else}
           <div class="commit-graph">
             {#each detail.commits as commit, idx (commit.sha)}
-              {@const row = graphRows[idx] ?? {
+              {@const row = graphLayout.rows[idx] ?? {
                 lane: 0,
-                color: LANE_COLORS[0],
+                color: GRAPH_LANE_COLORS[0],
                 isMerge: false,
+                passThrough: [],
+                incoming: [],
+                outgoing: [],
               }}
+              {@const nodeX = laneX(row.lane)}
               <div class="commit-row">
-                <div class="graph-rail" aria-hidden="true">
-                  <span class="rail-line"></span>
+                <div
+                  class="graph-rail"
+                  style={`width: ${railWidth}px;`}
+                  aria-hidden="true"
+                >
+                  <svg
+                    class="rail-svg-top"
+                    width={railWidth}
+                    height={DOT_Y}
+                    viewBox={`0 0 ${railWidth} ${DOT_Y}`}
+                  >
+                    {#each row.passThrough as seg (seg.lane)}
+                      {@const x = laneX(seg.lane)}
+                      <line
+                        x1={x}
+                        y1={0}
+                        x2={x}
+                        y2={DOT_Y}
+                        stroke={seg.color}
+                        stroke-width="2"
+                        stroke-linecap="round"
+                      />
+                    {/each}
+                    {#each row.incoming as seg (`in-${seg.lane}`)}
+                      {@const x = laneX(seg.lane)}
+                      {#if seg.lane === row.lane}
+                        <line
+                          x1={x}
+                          y1={0}
+                          x2={nodeX}
+                          y2={DOT_Y}
+                          stroke={seg.color}
+                          stroke-width="2"
+                          stroke-linecap="round"
+                        />
+                      {:else}
+                        <path
+                          d={`M ${x} 0 C ${x} ${DOT_Y * 0.55}, ${nodeX} ${DOT_Y * 0.45}, ${nodeX} ${DOT_Y}`}
+                          fill="none"
+                          stroke={seg.color}
+                          stroke-width="2"
+                          stroke-linecap="round"
+                        />
+                      {/if}
+                    {/each}
+                  </svg>
+
+                  <svg
+                    class="rail-svg-bottom"
+                    width={railWidth}
+                    viewBox={`0 0 ${railWidth} 36`}
+                    preserveAspectRatio="none"
+                  >
+                    {#each row.passThrough as seg (seg.lane)}
+                      {@const x = laneX(seg.lane)}
+                      <line
+                        x1={x}
+                        y1={0}
+                        x2={x}
+                        y2={36}
+                        stroke={seg.color}
+                        stroke-width="2"
+                        vector-effect="non-scaling-stroke"
+                      />
+                    {/each}
+                    {#each row.outgoing as edge, edgeIdx (`out-${edge.toLane}-${edgeIdx}`)}
+                      {@const targetX = laneX(edge.toLane)}
+                      {#if edge.toLane === row.lane}
+                        <line
+                          x1={nodeX}
+                          y1={0}
+                          x2={targetX}
+                          y2={36}
+                          stroke={edge.color}
+                          stroke-width="2"
+                          vector-effect="non-scaling-stroke"
+                        />
+                      {:else}
+                        <path
+                          d={`M ${nodeX} 0 C ${nodeX} 18, ${targetX} 18, ${targetX} 36`}
+                          fill="none"
+                          stroke={edge.color}
+                          stroke-width="2"
+                          vector-effect="non-scaling-stroke"
+                        />
+                      {/if}
+                    {/each}
+                  </svg>
+
                   <span
                     class={row.isMerge
                       ? "rail-dot rail-dot-merge"
                       : "rail-dot"}
-                    style={`left: ${10 + row.lane * 14}px; background: ${row.color};`}
-                  ></span>
+                    style={`left: ${nodeX}px; top: ${DOT_Y}px; background: ${row.color}; box-shadow: 0 0 0 2px var(--surface);`}
+                  >
+                    {#if row.isMerge}
+                      <span class="rail-dot-inner"></span>
+                    {/if}
+                  </span>
                 </div>
                 <div class="commit-body">
                   <div class="commit-top">
@@ -599,48 +671,66 @@
   .commit-row {
     display: flex;
     align-items: stretch;
-    gap: 0.75rem;
-    padding: 0.45rem 0;
-    border-bottom: 1px solid var(--border);
-  }
-
-  .commit-row:last-child {
-    border-bottom: none;
+    gap: 0.65rem;
   }
 
   .graph-rail {
     position: relative;
-    width: 78px;
     flex-shrink: 0;
+    align-self: stretch;
+    min-height: 44px;
   }
 
-  .rail-line {
+  .rail-svg-top {
     position: absolute;
-    left: 14px;
-    top: -6px;
-    bottom: -6px;
-    width: 2px;
-    background: var(--border-strong);
+    left: 0;
+    top: 0;
+    display: block;
+    overflow: visible;
+  }
+
+  .rail-svg-bottom {
+    position: absolute;
+    left: 0;
+    top: 17px;
+    bottom: 0;
+    height: calc(100% - 17px);
+    display: block;
+    overflow: visible;
   }
 
   .rail-dot {
     position: absolute;
-    top: 7px;
     width: 10px;
     height: 10px;
     border-radius: 999px;
-    border: 2px solid var(--surface);
+    transform: translate(-50%, -50%);
+    display: grid;
+    place-items: center;
+    z-index: 2;
   }
 
   .rail-dot-merge {
-    width: 12px;
-    height: 12px;
-    top: 6px;
+    width: 13px;
+    height: 13px;
+  }
+
+  .rail-dot-inner {
+    width: 5px;
+    height: 5px;
+    border-radius: 999px;
+    background: var(--surface);
   }
 
   .commit-body {
     flex: 1;
     min-width: 0;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .commit-row:last-child .commit-body {
+    border-bottom: none;
   }
 
   .commit-top {
